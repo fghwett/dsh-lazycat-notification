@@ -1,0 +1,22 @@
+{
+  "name": "dsh-lazycat-notification",
+  "version": "0.1.0",
+  "description": "deepseek-harness plugin: send LazyCat/LightOS notifications when approval is requested, a turn completes, or a turn fails",
+  "type": "module",
+  "main": "src/index.js",
+  "files": [
+    "src",
+    "bin",
+    "README.md",
+    "cordis.patch.snippet.yml"
+  ],
+  "license": "MIT",
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "^4.0.1",
+    "@deepseek-ai/schemastery": "^3.18.1"
+  },
+  "scripts": {
+    "build:helper": "cd go/lzc-notify && go build -o ../../bin/lzc-notify .",
+    "check": "node --check src/index.js && node --check src/store.js && node --check src/lzc.js && node --check src/notify.js && node --check src/server.js"
+  }
+}
