@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+set -e
+# 每次提交后自动推送到远程仓库。
+# 使用 -F /dev/null 绕过本机异常的 SSH 系统配置。
+BRANCH="$(git branch --show-current)"
+GIT_SSH_COMMAND='ssh -F /dev/null -o StrictHostKeyChecking=accept-new' git push origin "$BRANCH"
