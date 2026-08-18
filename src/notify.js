@@ -124,7 +124,9 @@ export async function sendPush(store, settings, { kind, title, body, deeplinkUrl
 }
 
 export function resolveKindFields(settings, kind, fields) {
-  const title = renderTemplate(settings.titleTemplates[kind] ?? kind, fields)
-  const body = renderTemplate(settings.bodyTemplates[kind] ?? '', fields)
+  const titleTpl = settings?.titleTemplates?.[kind] ?? kind
+  const bodyTpl = settings?.bodyTemplates?.[kind] ?? ''
+  const title = renderTemplate(titleTpl, fields)
+  const body = renderTemplate(bodyTpl, fields)
   return { title, body }
 }

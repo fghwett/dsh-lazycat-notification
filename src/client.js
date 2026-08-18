@@ -1,25 +1,50 @@
 /**
- * Client-side settings plugin for dsh-lazycat-notification.
+ * Client-side integration for dsh-lazycat-notification.
  *
- * Injects a dedicated "懒猫通知" tab into the DSH system settings under the
- * "插件" (settings.plugins.tab) section.
+ * Integrates LazyCat notification settings into DeepSeek Harness system settings:
+ * 1. Supports Cordis SlotMap registration (settings.plugins.tab)
+ * 2. Directly integrates into the Settings dialog navigation menu
  */
 
-window.__ModuleLoader__.load({
-  id: "dsh-lazycat-notification",
-  factory: (require) => {
-    const module = { exports: {} };
-    const exports = module.exports;
+(function () {
+  if (typeof window === "undefined") return;
 
-    const React = require("react");
-    const { useState, useEffect, useCallback, useRef } = React;
-    const h = React.createElement;
-
-    const CSS = `
-.lzc-settings-container {
+  const CSS = `
+.lzc-settings-nav-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 12px;
+  border-radius: 6px;
+  border: 0;
+  background: transparent;
+  color: var(--dsw-alias-label-primary, #101828);
+  font-size: 13px;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.lzc-settings-nav-btn:hover {
+  background: var(--dsw-alias-interactive-bg-hover, rgb(0 0 0 / 4%));
+}
+.lzc-settings-nav-btn.active {
+  background: var(--dsw-alias-interactive-bg-selected, rgba(47, 111, 237, 0.08));
+  color: var(--dsw-alias-interactive-primary, #2f6fed);
+  font-weight: 600;
+}
+.lzc-settings-nav-btn svg {
+  flex: none;
+  opacity: 0.85;
+}
+.lzc-settings-nav-btn.active svg {
+  opacity: 1;
+  color: var(--dsw-alias-interactive-primary, #2f6fed);
+}
+.lzc-panel-container {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 14px;
   padding: 4px 0 24px 0;
   font-size: 13px;
   color: var(--dsw-alias-label-primary, #101828);
@@ -28,7 +53,7 @@ window.__ModuleLoader__.load({
   border: 1px solid var(--dsw-alias-border-l2, #e5e6eb);
   border-radius: 8px;
   background: var(--dsw-alias-bg-base, #ffffff);
-  padding: 16px;
+  padding: 14px 16px;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -94,7 +119,7 @@ window.__ModuleLoader__.load({
   align-items: center;
   justify-content: center;
   gap: 6px;
-  padding: 6px 12px;
+  padding: 5px 12px;
   font-size: 13px;
   font-weight: 500;
   border-radius: 6px;
@@ -152,9 +177,7 @@ window.__ModuleLoader__.load({
   gap: 8px;
   background: var(--dsw-alias-bg-elevated, #fafafa);
 }
-.lzc-device-item.offline {
-  opacity: 0.6;
-}
+.lzc-device-item.offline { opacity: 0.6; }
 .lzc-device-info {
   display: flex;
   flex-direction: column;
@@ -178,7 +201,7 @@ window.__ModuleLoader__.load({
   font-size: 12px;
 }
 .lzc-history-table th, .lzc-history-table td {
-  padding: 8px 6px;
+  padding: 7px 6px;
   text-align: left;
   border-bottom: 1px solid var(--dsw-alias-border-l2, #e5e6eb);
   vertical-align: top;
@@ -188,614 +211,538 @@ window.__ModuleLoader__.load({
   font-weight: 600;
 }
 .lzc-toast {
-  padding: 6px 12px;
+  padding: 4px 10px;
   border-radius: 6px;
   font-size: 12px;
   font-weight: 500;
 }
-`;
+`
 
-    function LazyCatNotifySettingsTab() {
-      const [loading, setLoading] = useState(true);
-      const [state, setState] = useState(null);
-      const [settings, setSettings] = useState(null);
-      const [dirty, setDirty] = useState(false);
-      const [saving, setSaving] = useState(false);
-      const [testing, setTesting] = useState(false);
-      const [refreshingDevices, setRefreshingDevices] = useState(false);
-      const [toast, setToast] = useState(null);
-      const [expandedHistory, setExpandedHistory] = useState(false);
+  // Inject Styles
+  if (!document.querySelector('style[data-plugin="dsh-lazycat-notification"]')) {
+    const tag = document.createElement("style");
+    tag.dataset.plugin = "dsh-lazycat-notification";
+    tag.textContent = CSS;
+    document.head.append(tag);
+  }
 
-      const showToast = useCallback((msg, type = "info") => {
-        setToast({ msg, type });
-        setTimeout(() => setToast(null), 3500);
-      }, []);
+  // Bell icon SVG
+  const BELL_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path><path d="M13.73 21a2 2 0 0 1-3.46 0"></path></svg>';
 
-      const fetchState = useCallback(async () => {
-        try {
-          const res = await fetch("/lzc-notify/api/state");
-          if (!res.ok) throw new Error("HTTP " + res.status);
-          const data = await res.json();
-          setState(data);
-          setSettings(data.settings);
-          setDirty(false);
-        } catch (err) {
-          showToast("加载设置失败: " + err.message, "warn");
-        } finally {
-          setLoading(false);
+  // Render settings DOM directly into a container
+  function renderSettingsPanel(container) {
+    container.innerHTML = '<div style="padding: 20px; text-align: center; color: #667085;">正在加载懒猫通知配置...</div>';
+
+    let localState = null;
+    let localSettings = null;
+    let isDirty = false;
+    let expandedHistory = false;
+    let toastTimeout = null;
+
+    function showToast(msg, type) {
+      const toastEl = container.querySelector("#lzc-toast-msg");
+      if (!toastEl) return;
+      toastEl.textContent = msg;
+      toastEl.className = "lzc-toast " + (type === "success" ? "lzc-badge-success" : type === "warn" ? "lzc-badge-failed" : "lzc-badge-info");
+      toastEl.style.display = "inline-flex";
+      if (toastTimeout) clearTimeout(toastTimeout);
+      toastTimeout = setTimeout(() => {
+        if (toastEl) toastEl.style.display = "none";
+      }, 3500);
+    }
+
+    async function load() {
+      try {
+        const res = await fetch("/lzc-notify/api/state");
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        localState = await res.json();
+        localSettings = JSON.parse(JSON.stringify(localState.settings));
+        isDirty = false;
+        render();
+      } catch (err) {
+        container.innerHTML = '<div style="padding: 20px; color: #d92d20;">加载配置失败: ' + err.message + '</div>';
+      }
+    }
+
+    function render() {
+      if (!localSettings) return;
+
+      const devices = localState.devices || [];
+      const history = localState.history || [];
+      const targets = (localSettings.targets && Array.isArray(localSettings.targets.deviceIds)) ? localSettings.targets.deviceIds : [];
+      const isEnabled = !!localSettings.enabled;
+      const pushKinds = localSettings.pushKinds || {};
+
+      let devicesHtml = '';
+      if (devices.length === 0) {
+        devicesHtml = '<div style="color: #667085; font-size: 12px; padding: 6px 0;">当前未扫描到客户端设备。点击右上角“刷新设备列表”重新检测。</div>';
+      } else {
+        devicesHtml = '<div class="lzc-device-list">' + devices.map(dev => {
+          const devId = dev.deviceId || dev.uniqueDeivceId || dev.id;
+          const isChecked = targets.includes(devId);
+          const isOnline = dev.isOnline !== false && dev.online !== false;
+          return `
+            <label class="lzc-device-item ${isOnline ? '' : 'offline'}">
+              <input type="checkbox" data-dev-id="${devId}" ${isChecked ? 'checked' : ''} />
+              <div class="lzc-device-info">
+                <div class="lzc-device-name">${dev.name || '未命名设备'}</div>
+                <div class="lzc-device-meta">${dev.platform || 'lzc'} (${isOnline ? '在线' : '离线'})</div>
+              </div>
+            </label>
+          `;
+        }).join('') + '</div>';
+      }
+
+      let historyTableHtml = '';
+      if (expandedHistory) {
+        if (history.length === 0) {
+          historyTableHtml = '<div style="color: #667085; font-size: 12px; padding: 6px 0;">暂无推送历史记录。</div>';
+        } else {
+          historyTableHtml = `
+            <div style="overflow-x: auto; margin-top: 8px;">
+              <table class="lzc-history-table">
+                <thead>
+                  <tr>
+                    <th>时间</th>
+                    <th>类型</th>
+                    <th>标题 / 内容</th>
+                    <th>目标客户端</th>
+                    <th>状态</th>
+                    <th>操作</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${history.slice(0, 30).map(item => {
+                    const isSuccess = item.status === 'sent' || item.status === 'success' || item.status === 'partial';
+                    const timeStr = item.time ? new Date(item.time).toLocaleTimeString() : '-';
+                    const targetSummary = Array.isArray(item.targets) && item.targets.length > 0
+                      ? item.targets.map(t => t.name || t.deviceId).join(', ')
+                      : '广播';
+                    return `
+                      <tr>
+                        <td style="white-space: nowrap; color: #667085;">${timeStr}</td>
+                        <td style="white-space: nowrap;">${item.kind || 'manual'}</td>
+                        <td>
+                          <div style="font-weight: 500;">${item.title || ''}</div>
+                          <div style="color: #667085; font-size: 11px; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${item.body || ''}</div>
+                        </td>
+                        <td style="font-size: 11px; color: #667085;">${targetSummary}</td>
+                        <td>
+                          <span class="lzc-badge ${isSuccess ? 'lzc-badge-success' : 'lzc-badge-failed'}">${item.status || 'sent'}</span>
+                        </td>
+                        <td style="white-space: nowrap;">
+                          <button class="lzc-btn" data-resend-id="${item.id}" style="padding: 2px 6px; font-size: 11px; margin-right: 4px;">重发</button>
+                          <button class="lzc-btn lzc-btn-danger" data-del-id="${item.id}" style="padding: 2px 6px; font-size: 11px;">删除</button>
+                        </td>
+                      </tr>
+                    `;
+                  }).join('')}
+                </tbody>
+              </table>
+            </div>
+          `;
         }
-      }, [showToast]);
+      }
 
-      useEffect(() => {
-        fetchState();
-      }, [fetchState]);
+      container.innerHTML = `
+        <div class="lzc-panel-container">
+          <div class="lzc-row" style="justify-content: space-between;">
+            <div class="lzc-row">
+              <span style="font-size: 15px; font-weight: 600;">懒猫客户端微服通知</span>
+              ${isEnabled ? '<span class="lzc-badge lzc-badge-success">已启用</span>' : '<span class="lzc-badge lzc-badge-warn">已停用</span>'}
+              ${isDirty ? '<span class="lzc-badge lzc-badge-failed">有未保存更改</span>' : ''}
+              <span id="lzc-toast-msg" style="display: none;"></span>
+            </div>
+            <div class="lzc-row">
+              <button class="lzc-btn" id="lzc-test-btn">🔔 发送测试通知</button>
+              <button class="lzc-btn lzc-btn-primary" id="lzc-save-btn" ${!isDirty ? 'disabled' : ''}>保存设置</button>
+            </div>
+          </div>
 
-      const updateSetting = (key, value) => {
-        setSettings((prev) => ({
-          ...prev,
-          [key]: value,
-        }));
-        setDirty(true);
-      };
+          <div class="lzc-card">
+            <div class="lzc-card-title">推送触发事件</div>
+            <label class="lzc-checkbox-label" style="font-weight: 600;">
+              <input type="checkbox" id="lzc-enabled-chk" ${isEnabled ? 'checked' : ''} />
+              启用懒猫客户端推送通知
+            </label>
+            <div class="lzc-row" style="margin-top: 4px; gap: 16px;">
+              <label class="lzc-checkbox-label">
+                <input type="checkbox" data-kind="permission" ${pushKinds.permission ? 'checked' : ''} ${!isEnabled ? 'disabled' : ''} />
+                需要授权时 (approval/request)
+              </label>
+              <label class="lzc-checkbox-label">
+                <input type="checkbox" data-kind="completed" ${pushKinds.completed ? 'checked' : ''} ${!isEnabled ? 'disabled' : ''} />
+                任务完成时 (completed)
+              </label>
+              <label class="lzc-checkbox-label">
+                <input type="checkbox" data-kind="error" ${pushKinds.error ? 'checked' : ''} ${!isEnabled ? 'disabled' : ''} />
+                遇到问题时 (error)
+              </label>
+              <label class="lzc-checkbox-label">
+                <input type="checkbox" data-kind="aborted" ${pushKinds.aborted ? 'checked' : ''} ${!isEnabled ? 'disabled' : ''} />
+                工作中止时 (aborted)
+              </label>
+            </div>
+          </div>
 
-      const updatePushKind = (kind, value) => {
-        setSettings((prev) => ({
-          ...prev,
-          pushKinds: {
-            ...prev.pushKinds,
-            [kind]: value,
-          },
-        }));
-        setDirty(true);
-      };
+          <div class="lzc-card">
+            <div class="lzc-card-title">基础参数配置</div>
+            <div class="lzc-grid">
+              <div class="lzc-field">
+                <label>懒猫用户 UID (ListEndDevices)</label>
+                <input class="lzc-input" type="text" id="lzc-uid-input" value="${localSettings.uid || ''}" placeholder="留空自动读取 LAZYCAT_UID" />
+              </div>
+              <div class="lzc-field">
+                <label>最小发送间隔 (毫秒)</label>
+                <input class="lzc-input" type="number" id="lzc-interval-input" value="${localSettings.minIntervalMs ?? 3000}" />
+              </div>
+              <div class="lzc-field">
+                <label>请求超时时间 (毫秒)</label>
+                <input class="lzc-input" type="number" id="lzc-timeout-input" value="${localSettings.timeoutMs ?? 5000}" />
+              </div>
+            </div>
+          </div>
 
-      const toggleTargetDevice = (device) => {
-        setSettings((prev) => {
-          const targets = Array.isArray(prev.targets) ? [...prev.targets] : [];
-          const idx = targets.findIndex((t) => t.deviceId === device.deviceId);
-          if (idx >= 0) {
-            targets.splice(idx, 1);
+          <div class="lzc-card">
+            <div class="lzc-card-title">
+              <span>推送目标客户端</span>
+              <button class="lzc-btn" id="lzc-refresh-dev-btn" style="padding: 3px 8px; font-size: 12px;">🔄 刷新设备列表</button>
+            </div>
+            <div style="font-size: 12px; color: var(--dsw-alias-label-secondary, #667085);">
+              ${targets.length === 0 ? '未指定特定设备（默认广播推送到所有在线懒猫设备）。如需定向推送，请在下方勾选：' : '已选定 ' + targets.length + ' 台设备定向推送：'}
+            </div>
+            ${devicesHtml}
+          </div>
+
+          <div class="lzc-card">
+            <div class="lzc-card-title">
+              <span>推送历史记录 (${history.length})</span>
+              <div class="lzc-row">
+                <button class="lzc-btn" id="lzc-toggle-hist-btn" style="padding: 3px 8px; font-size: 12px;">${expandedHistory ? '收起历史' : '展开历史'}</button>
+                ${expandedHistory ? '<button class="lzc-btn lzc-btn-danger" id="lzc-clear-failed-btn" style="padding: 3px 8px; font-size: 12px;">清除失败记录</button>' : ''}
+              </div>
+            </div>
+            ${historyTableHtml}
+            <div style="display: flex; justify-content: flex-end; margin-top: 8px;">
+              <a href="/lzc-notify/settings" target="_blank" rel="noopener noreferrer" style="color: var(--dsw-alias-interactive-primary, #2f6fed); text-decoration: none; font-size: 12px;">在新标签页中打开独立管理页 ↗</a>
+            </div>
+          </div>
+        </div>
+      `;
+
+      // Bind events
+      const chkEnabled = container.querySelector("#lzc-enabled-chk");
+      if (chkEnabled) {
+        chkEnabled.onchange = (e) => {
+          localSettings.enabled = e.target.checked;
+          isDirty = true;
+          render();
+        };
+      }
+
+      container.querySelectorAll('input[data-kind]').forEach(chk => {
+        chk.onchange = (e) => {
+          const kind = e.target.dataset.kind;
+          if (!localSettings.pushKinds) localSettings.pushKinds = {};
+          localSettings.pushKinds[kind] = e.target.checked;
+          isDirty = true;
+          render();
+        };
+      });
+
+      const uidInput = container.querySelector("#lzc-uid-input");
+      if (uidInput) {
+        uidInput.oninput = (e) => {
+          localSettings.uid = e.target.value;
+          isDirty = true;
+          const saveBtn = container.querySelector("#lzc-save-btn");
+          if (saveBtn) saveBtn.disabled = false;
+        };
+      }
+
+      const intervalInput = container.querySelector("#lzc-interval-input");
+      if (intervalInput) {
+        intervalInput.oninput = (e) => {
+          localSettings.minIntervalMs = Number(e.target.value);
+          isDirty = true;
+          const saveBtn = container.querySelector("#lzc-save-btn");
+          if (saveBtn) saveBtn.disabled = false;
+        };
+      }
+
+      const timeoutInput = container.querySelector("#lzc-timeout-input");
+      if (timeoutInput) {
+        timeoutInput.oninput = (e) => {
+          localSettings.timeoutMs = Number(e.target.value);
+          isDirty = true;
+          const saveBtn = container.querySelector("#lzc-save-btn");
+          if (saveBtn) saveBtn.disabled = false;
+        };
+      }
+
+      container.querySelectorAll('input[data-dev-id]').forEach(chk => {
+        chk.onchange = (e) => {
+          const devId = e.target.dataset.devId;
+          if (!localSettings.targets) localSettings.targets = { mode: 'specific', deviceIds: [] };
+          let list = Array.isArray(localSettings.targets.deviceIds) ? [...localSettings.targets.deviceIds] : [];
+          if (e.target.checked) {
+            if (!list.includes(devId)) list.push(devId);
           } else {
-            targets.push({ deviceId: device.deviceId, name: device.name });
+            list = list.filter(id => id !== devId);
           }
-          return { ...prev, targets };
+          localSettings.targets.deviceIds = list;
+          localSettings.targets.mode = list.length > 0 ? 'specific' : 'all-online';
+          isDirty = true;
+          render();
+        };
+      });
+
+      const saveBtn = container.querySelector("#lzc-save-btn");
+      if (saveBtn) {
+        saveBtn.onclick = async () => {
+          saveBtn.disabled = true;
+          saveBtn.textContent = "保存中...";
+          try {
+            const res = await fetch("/lzc-notify/api/settings", {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify(localSettings),
+            });
+            if (!res.ok) throw new Error("HTTP " + res.status);
+            localState = await res.json();
+            localSettings = JSON.parse(JSON.stringify(localState.settings));
+            isDirty = false;
+            render();
+            showToast("设置已保存", "success");
+          } catch (err) {
+            showToast("保存失败: " + err.message, "warn");
+            render();
+          }
+        };
+      }
+
+      const testBtn = container.querySelector("#lzc-test-btn");
+      if (testBtn) {
+        testBtn.onclick = async () => {
+          testBtn.disabled = true;
+          testBtn.textContent = "正在发送...";
+          try {
+            const res = await fetch("/lzc-notify/api/test", {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify(localSettings),
+            });
+            if (!res.ok) throw new Error("HTTP " + res.status);
+            const data = await res.json();
+            localState = data;
+            if (data.settings) localSettings = JSON.parse(JSON.stringify(data.settings));
+            isDirty = false;
+            render();
+            if (data.testResult?.ok) {
+              showToast("测试通知发送成功！", "success");
+            } else {
+              showToast("测试通知失败: " + (data.testResult?.error || "未知错误"), "warn");
+            }
+          } catch (err) {
+            showToast("请求失败: " + err.message, "warn");
+            render();
+          }
+        };
+      }
+
+      const refreshDevBtn = container.querySelector("#lzc-refresh-dev-btn");
+      if (refreshDevBtn) {
+        refreshDevBtn.onclick = async () => {
+          refreshDevBtn.disabled = true;
+          refreshDevBtn.textContent = "正在扫描...";
+          try {
+            const res = await fetch("/lzc-notify/api/devices/refresh", {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify(localSettings),
+            });
+            if (!res.ok) throw new Error("HTTP " + res.status);
+            const data = await res.json();
+            localState.devices = data.devices || [];
+            localState.devicesError = data.devicesError;
+            render();
+            showToast("设备列表已刷新", "info");
+          } catch (err) {
+            showToast("刷新失败: " + err.message, "warn");
+            render();
+          }
+        };
+      }
+
+      const toggleHistBtn = container.querySelector("#lzc-toggle-hist-btn");
+      if (toggleHistBtn) {
+        toggleHistBtn.onclick = () => {
+          expandedHistory = !expandedHistory;
+          render();
+        };
+      }
+
+      const clearFailedBtn = container.querySelector("#lzc-clear-failed-btn");
+      if (clearFailedBtn) {
+        clearFailedBtn.onclick = async () => {
+          try {
+            const res = await fetch("/lzc-notify/api/history/clear", { method: "POST" });
+            if (!res.ok) throw new Error("HTTP " + res.status);
+            const data = await res.json();
+            localState.history = data.history || [];
+            render();
+            showToast("已清除失败记录", "info");
+          } catch (err) {
+            showToast("清除失败: " + err.message, "warn");
+          }
+        };
+      }
+
+      container.querySelectorAll('button[data-resend-id]').forEach(btn => {
+        btn.onclick = async () => {
+          const id = btn.dataset.resendId;
+          try {
+            const res = await fetch("/lzc-notify/api/history/" + encodeURIComponent(id) + "/resend", {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify(localSettings),
+            });
+            if (!res.ok) throw new Error("HTTP " + res.status);
+            localState = await res.json();
+            render();
+            showToast("重发请求已发送", "info");
+          } catch (err) {
+            showToast("重发失败: " + err.message, "warn");
+          }
+        };
+      });
+
+      container.querySelectorAll('button[data-del-id]').forEach(btn => {
+        btn.onclick = async () => {
+          const id = btn.dataset.delId;
+          try {
+            const res = await fetch("/lzc-notify/api/history/" + encodeURIComponent(id), {
+              method: "DELETE",
+            });
+            if (!res.ok) throw new Error("HTTP " + res.status);
+            const data = await res.json();
+            localState.history = data.history || [];
+            render();
+            showToast("已删除记录", "info");
+          } catch (err) {
+            showToast("删除失败: " + err.message, "warn");
+          }
+        };
+      });
+    }
+
+    load();
+  }
+
+  // Hook into DSH Settings Dialog
+  function setupSettingsHook() {
+    let currentPanelEl = null;
+
+    function checkDialog() {
+      const dialog = document.querySelector('[role="dialog"][aria-modal="true"]');
+      if (!dialog) {
+        currentPanelEl = null;
+        return;
+      }
+
+      const nav = dialog.querySelector("nav");
+      if (!nav) return;
+
+      const navList = nav.querySelector("div:has(> button)") || nav;
+      if (navList.querySelector(".lzc-settings-nav-btn")) return;
+
+      // Create nav button
+      const navBtn = document.createElement("button");
+      navBtn.type = "button";
+      navBtn.className = "lzc-settings-nav-btn";
+      navBtn.innerHTML = BELL_SVG + '<span>懒猫通知</span>';
+
+      const contentCol = dialog.querySelector("nav + div") || dialog.querySelector(":scope > div:last-child");
+      const optionsContainer = contentCol?.querySelector(":scope > div:last-child") || contentCol;
+
+      function deactivateLzc() {
+        navBtn.classList.remove("active");
+        if (currentPanelEl && currentPanelEl.parentElement) {
+          currentPanelEl.remove();
+          currentPanelEl = null;
+        }
+        if (optionsContainer) {
+          Array.from(optionsContainer.children).forEach(child => {
+            if (child !== currentPanelEl) child.style.display = "";
+          });
+        }
+      }
+
+      function activateLzc() {
+        navBtn.classList.add("active");
+        // Deselect other nav buttons
+        navList.querySelectorAll("button").forEach(b => {
+          if (b !== navBtn) {
+            b.classList.remove("active");
+            b.removeAttribute("aria-current");
+            b.setAttribute("data-active", "false");
+          }
         });
-        setDirty(true);
-      };
 
-      const handleSave = async () => {
-        if (!settings) return;
-        setSaving(true);
-        try {
-          const res = await fetch("/lzc-notify/api/settings", {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify(settings),
+        // Hide other options
+        if (optionsContainer) {
+          Array.from(optionsContainer.children).forEach(child => {
+            child.style.display = "none";
           });
-          if (!res.ok) throw new Error("HTTP " + res.status);
-          const data = await res.json();
-          setState(data);
-          setSettings(data.settings);
-          setDirty(false);
-          showToast("设置已成功保存", "success");
-        } catch (err) {
-          showToast("保存失败: " + err.message, "warn");
-        } finally {
-          setSaving(false);
-        }
-      };
 
-      const handleTest = async () => {
-        setTesting(true);
-        try {
-          const res = await fetch("/lzc-notify/api/test", {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify(settings || {}),
-          });
-          if (!res.ok) throw new Error("HTTP " + res.status);
-          const data = await res.json();
-          setState(data);
-          if (data.settings) setSettings(data.settings);
-          setDirty(false);
-          if (data.testResult?.ok) {
-            showToast("测试通知发送成功！", "success");
+          if (!currentPanelEl || !currentPanelEl.parentElement) {
+            currentPanelEl = document.createElement("div");
+            currentPanelEl.style.width = "100%";
+            currentPanelEl.style.minWidth = "0";
+            optionsContainer.append(currentPanelEl);
+            renderSettingsPanel(currentPanelEl);
           } else {
-            showToast("测试通知发送失败: " + (data.testResult?.error || "未知错误"), "warn");
+            currentPanelEl.style.display = "";
           }
-        } catch (err) {
-          showToast("测试请求失败: " + err.message, "warn");
-        } finally {
-          setTesting(false);
         }
-      };
-
-      const handleRefreshDevices = async () => {
-        setRefreshingDevices(true);
-        try {
-          const res = await fetch("/lzc-notify/api/devices/refresh", {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify(settings || {}),
-          });
-          if (!res.ok) throw new Error("HTTP " + res.status);
-          const data = await res.json();
-          setState((prev) => ({
-            ...prev,
-            devices: data.devices || [],
-            devicesError: data.devicesError,
-          }));
-          showToast("设备列表已刷新", "info");
-        } catch (err) {
-          showToast("刷新设备失败: " + err.message, "warn");
-        } finally {
-          setRefreshingDevices(false);
-        }
-      };
-
-      const handleRetry = async (id, action = "retry") => {
-        try {
-          const res = await fetch("/lzc-notify/api/history/" + encodeURIComponent(id) + "/" + action, {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify(settings || {}),
-          });
-          if (!res.ok) throw new Error("HTTP " + res.status);
-          const data = await res.json();
-          setState(data);
-          if (data.actionResult?.ok) {
-            showToast("重试发送成功！", "success");
-          } else {
-            showToast("重试发送失败: " + (data.actionResult?.error || "未知错误"), "warn");
-          }
-        } catch (err) {
-          showToast("重试失败: " + err.message, "warn");
-        }
-      };
-
-      const handleDeleteHistory = async (id) => {
-        try {
-          const res = await fetch("/lzc-notify/api/history/" + encodeURIComponent(id), {
-            method: "DELETE",
-          });
-          if (!res.ok) throw new Error("HTTP " + res.status);
-          const data = await res.json();
-          setState((prev) => ({ ...prev, history: data.history }));
-          showToast("已删除记录", "info");
-        } catch (err) {
-          showToast("删除失败: " + err.message, "warn");
-        }
-      };
-
-      const handleClearFailed = async () => {
-        try {
-          const res = await fetch("/lzc-notify/api/history/clear", { method: "POST" });
-          if (!res.ok) throw new Error("HTTP " + res.status);
-          const data = await res.json();
-          setState((prev) => ({ ...prev, history: data.history }));
-          showToast("已清除失败记录", "info");
-        } catch (err) {
-          showToast("清除失败: " + err.message, "warn");
-        }
-      };
-
-      if (loading) {
-        return h("div", { style: { padding: "20px", textAlign: "center", color: "#666" } }, "正在加载懒猫通知配置...");
       }
 
-      if (!settings) {
-        return h("div", { style: { padding: "20px", color: "#d92d20" } }, "未能连接到懒猫通知服务，请确认插件已正确加载。");
-      }
+      navBtn.onclick = (e) => {
+        e.stopPropagation();
+        activateLzc();
+      };
 
-      const devices = state?.devices || [];
-      const history = state?.history || [];
-      const targets = settings.targets || [];
+      // Watch native buttons
+      navList.querySelectorAll("button").forEach(b => {
+        if (b !== navBtn) {
+          b.addEventListener("click", () => {
+            deactivateLzc();
+          });
+        }
+      });
 
-      return h(
-        "div",
-        { className: "lzc-settings-container" },
-
-        // Top Action Bar / Status Header
-        h(
-          "div",
-          { className: "lzc-row", style: { justifyContent: "space-between", marginBottom: "4px" } },
-          h(
-            "div",
-            { className: "lzc-row" },
-            h("span", { style: { fontSize: "15px", fontWeight: 600 } }, "懒猫客户端微服通知"),
-            settings.enabled
-              ? h("span", { className: "lzc-badge lzc-badge-success" }, "已启用")
-              : h("span", { className: "lzc-badge lzc-badge-warn" }, "已停用"),
-            dirty && h("span", { className: "lzc-badge lzc-badge-failed" }, "有未保存更改"),
-            toast &&
-              h(
-                "span",
-                {
-                  className:
-                    "lzc-toast " +
-                    (toast.type === "success"
-                      ? "lzc-badge-success"
-                      : toast.type === "warn"
-                      ? "lzc-badge-failed"
-                      : "lzc-badge-info"),
-                },
-                toast.msg
-              )
-          ),
-          h(
-            "div",
-            { className: "lzc-row" },
-            h(
-              "button",
-              {
-                className: "lzc-btn",
-                onClick: handleTest,
-                disabled: testing,
-              },
-              testing ? "正在发送..." : "🔔 发送测试通知"
-            ),
-            h(
-              "button",
-              {
-                className: "lzc-btn lzc-btn-primary",
-                onClick: handleSave,
-                disabled: saving || !dirty,
-              },
-              saving ? "保存中..." : "保存设置"
-            )
-          )
-        ),
-
-        // Section 1: Switch & Event Triggers
-        h(
-          "div",
-          { className: "lzc-card" },
-          h("div", { className: "lzc-card-title" }, "推送触发事件"),
-          h(
-            "label",
-            { className: "lzc-checkbox-label", style: { fontWeight: 600, fontSize: "14px" } },
-            h("input", {
-              type: "checkbox",
-              checked: !!settings.enabled,
-              onChange: (e) => updateSetting("enabled", e.target.checked),
-            }),
-            "启用懒猫客户端推送通知"
-          ),
-          h(
-            "div",
-            { className: "lzc-row", style: { marginTop: "4px", gap: "16px" } },
-            h(
-              "label",
-              { className: "lzc-checkbox-label" },
-              h("input", {
-                type: "checkbox",
-                checked: !!settings.pushKinds?.permission,
-                disabled: !settings.enabled,
-                onChange: (e) => updatePushKind("permission", e.target.checked),
-              }),
-              "需要授权时 (approval/request)"
-            ),
-            h(
-              "label",
-              { className: "lzc-checkbox-label" },
-              h("input", {
-                type: "checkbox",
-                checked: !!settings.pushKinds?.completed,
-                disabled: !settings.enabled,
-                onChange: (e) => updatePushKind("completed", e.target.checked),
-              }),
-              "任务完成时 (completed)"
-            ),
-            h(
-              "label",
-              { className: "lzc-checkbox-label" },
-              h("input", {
-                type: "checkbox",
-                checked: !!settings.pushKinds?.error,
-                disabled: !settings.enabled,
-                onChange: (e) => updatePushKind("error", e.target.checked),
-              }),
-              "遇到问题时 (error)"
-            ),
-            h(
-              "label",
-              { className: "lzc-checkbox-label" },
-              h("input", {
-                type: "checkbox",
-                checked: !!settings.pushKinds?.aborted,
-                disabled: !settings.enabled,
-                onChange: (e) => updatePushKind("aborted", e.target.checked),
-              }),
-              "工作中止时 (aborted)"
-            )
-          )
-        ),
-
-        // Section 2: Parameters
-        h(
-          "div",
-          { className: "lzc-card" },
-          h("div", { className: "lzc-card-title" }, "基础参数配置"),
-          h(
-            "div",
-            { className: "lzc-grid" },
-            h(
-              "div",
-              { className: "lzc-field" },
-              h("label", null, "懒猫用户 UID (ListEndDevices)"),
-              h("input", {
-                className: "lzc-input",
-                type: "text",
-                value: settings.uid || "",
-                placeholder: "留空则自动读取 LAZYCAT_UID",
-                onChange: (e) => updateSetting("uid", e.target.value),
-              })
-            ),
-            h(
-              "div",
-              { className: "lzc-field" },
-              h("label", null, "最小发送间隔 (毫秒)"),
-              h("input", {
-                className: "lzc-input",
-                type: "number",
-                value: settings.minIntervalMs ?? 3000,
-                onChange: (e) => updateSetting("minIntervalMs", Number(e.target.value)),
-              })
-            ),
-            h(
-              "div",
-              { className: "lzc-field" },
-              h("label", null, "请求超时时间 (毫秒)"),
-              h("input", {
-                className: "lzc-input",
-                type: "number",
-                value: settings.timeoutMs ?? 5000,
-                onChange: (e) => updateSetting("timeoutMs", Number(e.target.value)),
-              })
-            )
-          )
-        ),
-
-        // Section 3: Target Devices
-        h(
-          "div",
-          { className: "lzc-card" },
-          h(
-            "div",
-            { className: "lzc-card-title" },
-            h("span", null, "推送目标客户端"),
-            h(
-              "button",
-              {
-                className: "lzc-btn",
-                style: { padding: "3px 8px", fontSize: "12px" },
-                onClick: handleRefreshDevices,
-                disabled: refreshingDevices,
-              },
-              refreshingDevices ? "正在扫描..." : "🔄 刷新设备列表"
-            )
-          ),
-          h(
-            "div",
-            { style: { fontSize: "12px", color: "var(--dsw-alias-label-secondary, #667085)" } },
-            targets.length === 0
-              ? "未指定目标客户端（将广播推送到所有在线懒猫设备）。如需定向推送，请在下方勾选目标设备："
-              : "已选定 " + targets.length + " 台目标设备进行定向推送："
-          ),
-          state?.devicesError &&
-            h(
-              "div",
-              { style: { color: "#b42318", fontSize: "12px", background: "#fef3f2", padding: "6px 10px", borderRadius: "6px" } },
-              "设备发现提示: " + state.devicesError
-            ),
-          devices.length === 0
-            ? h(
-                "div",
-                { style: { color: "#667085", fontSize: "12px", padding: "8px 0" } },
-                "当前未扫描到客户端设备。点击右上角“刷新设备列表”可重新检测。"
-              )
-            : h(
-                "div",
-                { className: "lzc-device-list" },
-                devices.map((dev) => {
-                  const isChecked = targets.some((t) => t.deviceId === dev.deviceId);
-                  return h(
-                    "label",
-                    {
-                      key: dev.deviceId || dev.id,
-                      className: "lzc-device-item" + (dev.online === false ? " offline" : ""),
-                    },
-                    h("input", {
-                      type: "checkbox",
-                      checked: isChecked,
-                      onChange: () => toggleTargetDevice(dev),
-                    }),
-                    h(
-                      "div",
-                      { className: "lzc-device-info" },
-                      h("div", { className: "lzc-device-name" }, dev.name || "未命名设备"),
-                      h(
-                        "div",
-                        { className: "lzc-device-meta" },
-                        (dev.platform || "lzc") + (dev.online === false ? " (离线)" : " (在线)")
-                      )
-                    )
-                  );
-                })
-              )
-        ),
-
-        // Section 4: History & Logs
-        h(
-          "div",
-          { className: "lzc-card" },
-          h(
-            "div",
-            { className: "lzc-card-title" },
-            h("span", null, "推送历史记录 (" + history.length + ")"),
-            h(
-              "div",
-              { className: "lzc-row" },
-              h(
-                "button",
-                {
-                  className: "lzc-btn",
-                  style: { padding: "3px 8px", fontSize: "12px" },
-                  onClick: () => setExpandedHistory(!expandedHistory),
-                },
-                expandedHistory ? "收起历史" : "展开历史"
-              ),
-              expandedHistory &&
-                h(
-                  "button",
-                  {
-                    className: "lzc-btn lzc-btn-danger",
-                    style: { padding: "3px 8px", fontSize: "12px" },
-                    onClick: handleClearFailed,
-                  },
-                  "清除失败记录"
-                )
-            )
-          ),
-          expandedHistory &&
-            (history.length === 0
-              ? h("div", { style: { color: "#667085", fontSize: "12px" } }, "暂无推送历史记录。")
-              : h(
-                  "div",
-                  { style: { overflowX: "auto" } },
-                  h(
-                    "table",
-                    { className: "lzc-history-table" },
-                    h(
-                      "thead",
-                      null,
-                      h(
-                        "tr",
-                        null,
-                        h("th", null, "时间"),
-                        h("th", null, "类型"),
-                        h("th", null, "标题 / 内容"),
-                        h("th", null, "目标设备"),
-                        h("th", null, "状态"),
-                        h("th", null, "操作")
-                      )
-                    ),
-                    h(
-                      "tbody",
-                      null,
-                      history.slice(0, 30).map((item) => {
-                        const isSuccess = item.status === "sent" || item.status === "success" || item.status === "partial";
-                        const timeStr = item.timestamp
-                          ? new Date(item.timestamp).toLocaleTimeString()
-                          : "-";
-                        return h(
-                          "tr",
-                          { key: item.id },
-                          h("td", { style: { whiteSpace: "nowrap", color: "#667085" } }, timeStr),
-                          h("td", { style: { whiteSpace: "nowrap" } }, item.kind || "manual"),
-                          h(
-                            "td",
-                            null,
-                            h("div", { style: { fontWeight: 500 } }, item.title || ""),
-                            h(
-                              "div",
-                              { style: { color: "#667085", fontSize: "11px", maxWidth: "260px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } },
-                              item.body || ""
-                            )
-                          ),
-                          h(
-                            "td",
-                            { style: { fontSize: "11px", color: "#667085" } },
-                            Array.isArray(item.targets) && item.targets.length > 0
-                              ? item.targets.map((t) => t.name || t.deviceId).join(", ")
-                              : "广播"
-                          ),
-                          h(
-                            "td",
-                            null,
-                            h(
-                              "span",
-                              {
-                                className:
-                                  "lzc-badge " + (isSuccess ? "lzc-badge-success" : "lzc-badge-failed"),
-                              },
-                              item.status || "sent"
-                            )
-                          ),
-                          h(
-                            "td",
-                            { style: { whiteSpace: "nowrap" } },
-                            h(
-                              "button",
-                              {
-                                className: "lzc-btn",
-                                style: { padding: "2px 6px", fontSize: "11px", marginRight: "4px" },
-                                onClick: () => handleRetry(item.id, "resend"),
-                              },
-                              "重发"
-                            ),
-                            h(
-                              "button",
-                              {
-                                className: "lzc-btn lzc-btn-danger",
-                                style: { padding: "2px 6px", fontSize: "11px" },
-                                onClick: () => handleDeleteHistory(item.id),
-                              },
-                              "删除"
-                            )
-                          )
-                        );
-                      })
-                    )
-                  )
-                )),
-
-          // Link to standalone management page
-          h(
-            "div",
-            { style: { display: "flex", justifyContent: "flex-end", marginTop: "8px" } },
-            h(
-              "a",
-              {
-                href: "/lzc-notify/settings",
-                target: "_blank",
-                rel: "noopener noreferrer",
-                style: {
-                  color: "var(--dsw-alias-interactive-primary, #2f6fed)",
-                  textDecoration: "none",
-                  fontSize: "12px",
-                },
-              },
-              "在新标签页中打开完整独立管理界面 ↗"
-            )
-          )
-        )
-      );
+      navList.appendChild(navBtn);
     }
 
-    function apply(ctx) {
-      const tag = document.createElement("style");
-      tag.dataset.plugin = "dsh-lazycat-notification";
-      tag.textContent = CSS;
-      document.head.append(tag);
+    const observer = new MutationObserver(checkDialog);
+    observer.observe(document.body, { childList: true, subtree: true });
+    checkDialog();
+  }
 
-      // Register the tab in DSH system settings -> Plugins section -> Tabs
-      ctx.slots.inject("settings.plugins.tab", () =>
-        ctx.slots.register(
-          {
-            name: "settings.plugins.tab",
-            id: "lazycat-notify",
-            order: 30,
-            label: "懒猫通知",
-          },
-          LazyCatNotifySettingsTab
-        )
-      );
-    }
+  setupSettingsHook();
 
-    exports.apply = apply;
-    exports.inject = ["slots", "locale", "connection"];
-
-    return module.exports;
-  },
-});
+  // If ModuleLoader exists, also register factory
+  if (typeof window !== "undefined" && window.__ModuleLoader__) {
+    try {
+      window.__ModuleLoader__.load({
+        id: "dsh-lazycat-notification",
+        factory: (require) => {
+          return {
+            apply: (ctx) => {},
+            inject: [],
+          };
+        },
+      });
+    } catch (e) {}
+  }
+})();

@@ -43,66 +43,77 @@ export function apply(ctx, config) {
   function throttled(kind) {
     const now = Date.now()
     const previous = lastSent.get(kind) ?? 0
-    if (now - previous < store.settings.minIntervalMs) return true
+    const minInterval = store.settings?.minIntervalMs ?? 3000
+    if (now - previous < minInterval) return true
     lastSent.set(kind, now)
     return false
   }
 
   /** Read the latest session title from the log (fallback to a readable label). */
   function sessionTitle(session) {
-    if (!session || !Array.isArray(session.events)) return '未命名会话'
-    for (let index = session.events.length - 1; index >= 0; index -= 1) {
-      const event = session.events[index]
-      if (event?.type === 'session/title' && event.data?.title) return event.data.title
-    }
+    try {
+      if (!session || !Array.isArray(session.events)) return '未命名会话'
+      for (let index = session.events.length - 1; index >= 0; index -= 1) {
+        const event = session.events[index]
+        if (event?.type === 'session/title' && event.data?.title) return String(event.data.title)
+      }
+    } catch {}
     return '未命名会话'
   }
 
   /** Fire-and-forget notification dispatch; never throws into the caller. */
   function dispatch(kind, fields) {
-    const settings = store.settings
-    if (!settings.enabled || !settings.pushKinds[kind]) return
-    if (throttled(kind)) return
-    const { title, body } = resolveKindFields(settings, kind, fields)
-    void sendPush(store, settings, { kind, title, body })
-      .catch(error => logger.warn('failed to send lazycat notification: %o', error))
+    try {
+      const settings = store.settings
+      if (!settings?.enabled || !settings.pushKinds?.[kind]) return
+      if (throttled(kind)) return
+      const { title, body } = resolveKindFields(settings, kind, fields)
+      void sendPush(store, settings, { kind, title, body })
+        .catch(error => logger.warn('failed to send lazycat notification: %o', error))
+    } catch (error) {
+      logger.warn('failed to dispatch lazycat notification: %o', error)
+    }
   }
 
   // `approval/request` is a waterfall. We only observe it: always call
   // `next()` so the real answerers decide the permission. The notification
   // is fire-and-forget and must never delay or veto the approval flow.
   ctx.on('approval/request', (request, next) => {
-    try {
-      const session = request.agent?.session
-      dispatch('permission', {
-        sessionId: session?.id ?? request.agent?.id ?? '',
-        toolName: request.toolName ?? '',
-        reason: request.reason ?? '未提供原因',
-        message: request.reason ?? '',
-      })
-    } catch (error) {
-      logger.warn('failed to prepare permission notification: %o', error)
-    }
-    return next()
+    queueMicrotask(() => {
+      try {
+        const session = request?.agent?.session
+        dispatch('permission', {
+          sessionId: session?.id ?? request?.agent?.id ?? '',
+          toolName: request?.toolName ?? '',
+          reason: request?.reason ?? '未提供原因',
+          message: request?.reason ?? '',
+        })
+      } catch (error) {
+        logger.warn('failed to prepare permission notification: %o', error)
+      }
+    })
+    return typeof next === 'function' ? next() : undefined
   })
 
   ctx.on('session/event', (_session, event) => {
-    if (event.type !== 'turn/end') return
-    const reason = event.data.reason
-    const sessionId = _session?.id ?? ''
-    const title = sessionTitle(_session)
-    try {
-      if (reason.kind === 'completed') {
-        dispatch('completed', { sessionId, sessionTitle: title, reason: 'completed', message: 'completed' })
-      } else if (reason.kind === 'error') {
-        const message = reason.error?.message ?? reason.error?.code ?? 'unknown error'
-        dispatch('error', { sessionId, sessionTitle: title, reason: 'error', message })
-      } else if (reason.kind === 'aborted') {
-        const message = reason.reason?.kind ?? 'aborted'
-        dispatch('aborted', { sessionId, sessionTitle: title, reason: 'aborted', message })
+    if (event?.type !== 'turn/end') return
+    queueMicrotask(() => {
+      try {
+        const reason = event.data?.reason
+        const sessionId = _session?.id ?? ''
+        const title = sessionTitle(_session)
+        if (reason?.kind === 'completed') {
+          dispatch('completed', { sessionId, sessionTitle: title, reason: 'completed', message: 'completed' })
+        } else if (reason?.kind === 'error') {
+          const message = reason.error?.message ?? reason.error?.code ?? 'unknown error'
+          dispatch('error', { sessionId, sessionTitle: title, reason: 'error', message })
+        } else if (reason?.kind === 'aborted') {
+          const message = reason.reason?.kind ?? 'aborted'
+          dispatch('aborted', { sessionId, sessionTitle: title, reason: 'aborted', message })
+        }
+      } catch (error) {
+        logger.warn('failed to prepare turn notification: %o', error)
       }
-    } catch (error) {
-      logger.warn('failed to prepare turn notification: %o', error)
-    }
+    })
   })
 }

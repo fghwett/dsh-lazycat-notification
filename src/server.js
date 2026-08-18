@@ -30,6 +30,11 @@ function sendHtml(res, html) {
   res.end(html)
 }
 
+function sendJs(res, js) {
+  res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'content-length': Buffer.byteLength(js) })
+  res.end(js)
+}
+
 async function collectState(store, settings, { includeDevices = true } = {}) {
   let devices = []
   let devicesError
@@ -63,6 +68,12 @@ export function registerSettingsServer(ctx, store, logger) {
     try {
       if (path === '/lzc-notify/settings' && req.method === 'GET') {
         sendHtml(res, HTML)
+        return
+      }
+
+      if ((path === '/lzc-notify/client.js' || path === '/plugins/dsh-lazycat-notification/client.js') && req.method === 'GET') {
+        const clientJs = readFileSync(new URL('./client.js', import.meta.url), 'utf8')
+        sendJs(res, clientJs)
         return
       }
 
@@ -159,7 +170,12 @@ export function registerSettingsServer(ctx, store, logger) {
   }
 
   const dispose = webServer.register({ kind: 'prefix', path: '/lzc-notify', handler: handle })
+  const disposeTap = webServer.tapIndex((html) => {
+    return html.replace('</head>', '<script defer src="/lzc-notify/client.js"></script></head>')
+  })
+
   ctx.effect(() => () => {
+    disposeTap()
     dispose()
   }, 'dsh-lazycat-notification: settings web routes')
 }
