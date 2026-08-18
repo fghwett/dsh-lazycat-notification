@@ -159,11 +159,7 @@ export function registerSettingsServer(ctx, store, logger) {
   }
 
   const dispose = webServer.register({ kind: 'prefix', path: '/lzc-notify', handler: handle })
-  const disposeTap = webServer.tapIndex((html) => html.replace('</body>', () => {
-    return '<a href="/lzc-notify/settings" style="position:fixed;right:16px;bottom:16px;z-index:9999;background:#1c1e21;color:#fff;padding:8px 12px;border-radius:8px;text-decoration:none;font:13px system-ui,sans-serif;box-shadow:0 2px 8px rgba(0,0,0,.2)">懒猫通知设置</a></body>'
-  }))
   ctx.effect(() => () => {
-    disposeTap()
     dispose()
   }, 'dsh-lazycat-notification: settings web routes')
 }
