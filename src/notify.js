@@ -17,6 +17,32 @@ function targetList(devices) {
 }
 
 /**
+ * Resolve the deeplink URL for a notification according to user settings.
+ * Returns an empty string if no valid deeplink is configured.
+ */
+export function resolveDeeplinkUrl(settings, fields = {}) {
+  const deeplink = settings?.deeplink
+  if (!deeplink) return ''
+
+  const type = deeplink.type ?? 'app'
+
+  if (type === 'app') {
+    const appId = (deeplink.appId || '').trim()
+    if (!appId) return ''
+    const path = fields.path || '/'
+    return `lzc://client/app/open?appId=${encodeURIComponent(appId)}&path=${path}`
+  }
+
+  if (type === 'url') {
+    const customUrl = (deeplink.customUrl || '').trim()
+    if (!customUrl) return ''
+    return renderTemplate(customUrl, fields)
+  }
+
+  return ''
+}
+
+/**
  * Send one notification and append a history record.
  * @returns { ok, history, error? }
  */
@@ -116,6 +142,7 @@ export async function sendPush(store, settings, { kind, title, body, deeplinkUrl
     kind,
     title,
     body,
+    deeplinkUrl: deeplinkUrl || undefined,
     targets: historyTargets,
     status,
     error: status === 'failed' || status === 'partial' ? firstError : undefined,
@@ -128,5 +155,6 @@ export function resolveKindFields(settings, kind, fields) {
   const bodyTpl = settings?.bodyTemplates?.[kind] ?? ''
   const title = renderTemplate(titleTpl, fields)
   const body = renderTemplate(bodyTpl, fields)
-  return { title, body }
+  const deeplinkUrl = resolveDeeplinkUrl(settings, fields)
+  return { title, body, deeplinkUrl }
 }

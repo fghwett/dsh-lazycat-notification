@@ -272,6 +272,14 @@
       const targets = (localSettings.targets && Array.isArray(localSettings.targets.deviceIds)) ? localSettings.targets.deviceIds : [];
       const isEnabled = !!localSettings.enabled;
       const pushKinds = localSettings.pushKinds || {};
+      const deeplink = localSettings.deeplink || { type: 'app', appId: '', customUrl: '' };
+      const deeplinkType = deeplink.type || 'app';
+      let currentDeeplinkPreview = '';
+      if (deeplinkType === 'app' && deeplink.appId && deeplink.appId.trim()) {
+        currentDeeplinkPreview = 'lzc://client/app/open?appId=' + encodeURIComponent(deeplink.appId.trim()) + '&path=/';
+      } else if (deeplinkType === 'url' && deeplink.customUrl && deeplink.customUrl.trim()) {
+        currentDeeplinkPreview = deeplink.customUrl.trim();
+      }
 
       let devicesHtml = '';
       if (devices.length === 0) {
@@ -404,6 +412,46 @@
           </div>
 
           <div class="lzc-card">
+            <div class="lzc-card-title">点击通知跳转动作 (Deeplink URL)</div>
+            <div class="lzc-row" style="gap: 16px;">
+              <label class="lzc-checkbox-label">
+                <input type="radio" name="lzc-deeplink-type" value="app" ${deeplinkType === 'app' ? 'checked' : ''} />
+                懒猫轻应用 (App ID)
+              </label>
+              <label class="lzc-checkbox-label">
+                <input type="radio" name="lzc-deeplink-type" value="url" ${deeplinkType === 'url' ? 'checked' : ''} />
+                自定义网页链接 (Web URL)
+              </label>
+            </div>
+            ${deeplinkType === 'app' ? `
+              <div class="lzc-field" style="margin-top: 6px;">
+                <label>懒猫轻应用 App ID</label>
+                <input class="lzc-input" type="text" id="lzc-app-id-input" value="${deeplink.appId || ''}" placeholder="例如 cloud.lazycat.app.deepseek-harness" />
+                <div style="font-size: 11px; color: var(--dsw-alias-label-secondary, #667085);">
+                  点击通知后将通过 <code>lzc://client/app/open</code> 协议直接在前台唤起该轻应用。留空则仅发送通知不跳转。
+                </div>
+              </div>
+            ` : `
+              <div class="lzc-field" style="margin-top: 6px;">
+                <label>自定义跳转 Web URL</label>
+                <input class="lzc-input" type="text" id="lzc-custom-url-input" value="${deeplink.customUrl || ''}" placeholder="例如 http://192.168.1.100:3080 或 https://xxx.lzcx" />
+                <div style="font-size: 11px; color: var(--dsw-alias-label-secondary, #667085);">
+                  点击通知后将在浏览器中打开该 URL。支持占位符 <code>{sessionId}</code>。留空则仅发送通知不跳转。
+                </div>
+              </div>
+            `}
+            ${currentDeeplinkPreview ? `
+              <div style="font-size: 12px; color: var(--dsw-alias-interactive-primary, #2f6fed); background: var(--dsw-alias-interactive-bg-selected, rgba(47,111,237,0.06)); padding: 6px 10px; border-radius: 6px; word-break: break-all;">
+                🔗 当前生效跳转: <code>${currentDeeplinkPreview}</code>
+              </div>
+            ` : `
+              <div style="font-size: 11px; color: var(--dsw-alias-label-secondary, #667085);">
+                ℹ️ 未配置有效跳转目标（通知将仅作为系统提示，点击不进行应用跳转）。
+              </div>
+            `}
+          </div>
+
+          <div class="lzc-card">
             <div class="lzc-card-title">
               <span>推送目标客户端</span>
               <button class="lzc-btn" id="lzc-refresh-dev-btn" style="padding: 3px 8px; font-size: 12px;">🔄 刷新设备列表</button>
@@ -474,6 +522,37 @@
       if (timeoutInput) {
         timeoutInput.oninput = (e) => {
           localSettings.timeoutMs = Number(e.target.value);
+          isDirty = true;
+          const saveBtn = container.querySelector("#lzc-save-btn");
+          if (saveBtn) saveBtn.disabled = false;
+        };
+      }
+
+      container.querySelectorAll('input[name="lzc-deeplink-type"]').forEach(radio => {
+        radio.onchange = (e) => {
+          if (!localSettings.deeplink) localSettings.deeplink = { type: 'app', appId: '', customUrl: '' };
+          localSettings.deeplink.type = e.target.value;
+          isDirty = true;
+          render();
+        };
+      });
+
+      const appIdInput = container.querySelector("#lzc-app-id-input");
+      if (appIdInput) {
+        appIdInput.oninput = (e) => {
+          if (!localSettings.deeplink) localSettings.deeplink = { type: 'app', appId: '', customUrl: '' };
+          localSettings.deeplink.appId = e.target.value;
+          isDirty = true;
+          const saveBtn = container.querySelector("#lzc-save-btn");
+          if (saveBtn) saveBtn.disabled = false;
+        };
+      }
+
+      const customUrlInput = container.querySelector("#lzc-custom-url-input");
+      if (customUrlInput) {
+        customUrlInput.oninput = (e) => {
+          if (!localSettings.deeplink) localSettings.deeplink = { type: 'url', appId: '', customUrl: '' };
+          localSettings.deeplink.customUrl = e.target.value;
           isDirty = true;
           const saveBtn = container.querySelector("#lzc-save-btn");
           if (saveBtn) saveBtn.disabled = false;

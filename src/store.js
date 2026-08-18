@@ -33,6 +33,11 @@ export const DEFAULT_SETTINGS = Object.freeze({
     error: '会话「{sessionTitle}」出错：{message}',
     aborted: '会话「{sessionTitle}」的一轮工作已中止',
   }),
+  deeplink: Object.freeze({
+    type: 'app', // 'app' | 'url'
+    appId: '',
+    customUrl: '',
+  }),
   minIntervalMs: 5000,
   timeoutMs: 20000,
 })
@@ -62,6 +67,7 @@ export function mergeSettings(settings) {
     },
     titleTemplates: { ...DEFAULT_SETTINGS.titleTemplates, ...(settings?.titleTemplates ?? {}) },
     bodyTemplates,
+    deeplink: { ...DEFAULT_SETTINGS.deeplink, ...(settings?.deeplink ?? {}) },
   }
   return merged
 }
@@ -142,6 +148,7 @@ export class Store {
       } : current.targets,
       titleTemplates: patch.titleTemplates !== undefined ? { ...current.titleTemplates, ...(patch.titleTemplates ?? {}) } : current.titleTemplates,
       bodyTemplates: patch.bodyTemplates !== undefined ? { ...current.bodyTemplates, ...(patch.bodyTemplates ?? {}) } : current.bodyTemplates,
+      deeplink: patch.deeplink !== undefined ? { ...current.deeplink, ...(patch.deeplink ?? {}) } : current.deeplink,
     })
     this.data.settings = next
     this.save()

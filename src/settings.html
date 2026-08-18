@@ -124,6 +124,26 @@
   </section>
 
   <section>
+    <h2>点击通知跳转动作 (Deeplink URL)</h2>
+    <div class="row">
+      <label><input type="radio" name="deeplinkType" value="app" checked /> 懒猫轻应用 (App ID)</label>
+      <label><input type="radio" name="deeplinkType" value="url" /> 自定义网页链接 (Web URL)</label>
+    </div>
+    <div class="grid" style="margin-top: 10px;">
+      <div class="field" id="fieldAppId">
+        <label>懒猫轻应用 App ID</label>
+        <input type="text" id="deeplinkAppId" placeholder="例如 cloud.lazycat.app.deepseek-harness" />
+        <span style="font-size: 12px; color: #667;">点击通知后将通过 <code>lzc://client/app/open</code> 唤起该轻应用。留空则仅发送通知不跳转。</span>
+      </div>
+      <div class="field" id="fieldCustomUrl" style="display: none;">
+        <label>自定义跳转 Web URL</label>
+        <input type="text" id="deeplinkCustomUrl" placeholder="例如 http://192.168.1.100:3080 或 https://xxx.lzcx" />
+        <span style="font-size: 12px; color: #667;">点击通知后将在浏览器中打开该 URL。支持占位符 <code>{sessionId}</code>。留空则仅发送通知不跳转。</span>
+      </div>
+    </div>
+  </section>
+
+  <section>
     <h2>通知标题/正文模板</h2>
     <div class="grid">
       <div class="field"><label>权限请求标题</label><input type="text" id="titlePermission" /></div>
@@ -229,6 +249,14 @@ function render(data) {
   $('bodyError').value = s.bodyTemplates.error
   $('titleAborted').value = s.titleTemplates.aborted
   $('bodyAborted').value = s.bodyTemplates.aborted
+  const dl = s.deeplink || { type: 'app', appId: '', customUrl: '' }
+  const dlType = dl.type || 'app'
+  const dlRadio = document.querySelector('input[name=deeplinkType][value=' + dlType + ']')
+  if (dlRadio) dlRadio.checked = true
+  $('deeplinkAppId').value = dl.appId || ''
+  $('deeplinkCustomUrl').value = dl.customUrl || ''
+  $('fieldAppId').style.display = dlType === 'app' ? '' : 'none'
+  $('fieldCustomUrl').style.display = dlType === 'url' ? '' : 'none'
   renderDevices(data.devices, s)
   renderHistory(data.history)
   setDirty(false)
@@ -367,6 +395,11 @@ function currentSettings() {
       error: $('bodyError').value,
       aborted: $('bodyAborted').value,
     },
+    deeplink: {
+      type: document.querySelector('input[name=deeplinkType]:checked')?.value || 'app',
+      appId: $('deeplinkAppId').value.trim(),
+      customUrl: $('deeplinkCustomUrl').value.trim(),
+    },
     minIntervalMs: Number($('minIntervalMs').value) || 0,
     timeoutMs: Number($('timeoutMs').value) || 20000,
   }
@@ -407,6 +440,12 @@ $('testBtn').addEventListener('click', async () => {
     toast('测试失败: ' + error.message)
   }
 })
+
+document.querySelectorAll('input[name=deeplinkType]').forEach(el => el.addEventListener('change', () => {
+  const isApp = el.value === 'app'
+  $('fieldAppId').style.display = isApp ? '' : 'none'
+  $('fieldCustomUrl').style.display = isApp ? 'none' : ''
+}))
 
 document.querySelectorAll('input[name=targetMode]').forEach(el => el.addEventListener('change', () => {
   if (!state) return

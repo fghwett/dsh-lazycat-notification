@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { listDevices } from './lzc.js'
-import { sendPush } from './notify.js'
+import { resolveDeeplinkUrl, sendPush } from './notify.js'
 
 const HTML = readFileSync(new URL('./settings.html', import.meta.url), 'utf8')
 
@@ -108,10 +108,12 @@ export function registerSettingsServer(ctx, store, logger) {
         const patch = await readJsonBody(req)
         if (Object.keys(patch).length > 0) store.updateSettings(patch)
         const current = settings()
+        const deeplinkUrl = resolveDeeplinkUrl(current, { sessionId: 'test-session', sessionTitle: '测试通知' })
         const result = await sendPush(store, current, {
           kind: 'test',
           title: 'DeepSeek Harness 测试通知',
           body: '这是一条来自 DeepSeek Harness 的懒猫通知测试',
+          deeplinkUrl,
         })
         const state = await collectState(store, current, { includeDevices: false })
         sendJson(res, 200, { ...state, testResult: { ok: result.ok, error: result.error } })
