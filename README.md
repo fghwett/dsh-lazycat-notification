@@ -44,8 +44,11 @@ cd ~/.dsh/profiles/web
 npm install dsh-lazycat-notification
 ```
 
-> **本地源码调试方式**（可选）：
-> 如果直接从 GitHub 克隆源码，可以直接使用源码绝对路径挂载，无需打包发布。
+> **从 GitHub 克隆源码安装/调试**（可选）：
+> ```bash
+> git clone https://github.com/fghwett/dsh-lazycat-notification.git
+> ```
+> 克隆后可以直接在 `cordis.patch.yml` 中使用源码绝对路径挂载，无需编译发布。
 
 ---
 

@@ -23,6 +23,16 @@
     "README.md",
     "cordis.patch.snippet.yml"
   ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/fghwett/dsh-lazycat-notification.git"
+  },
+  "author": "fghwett",
+  "license": "MIT",
+  "bugs": {
+    "url": "https://github.com/fghwett/dsh-lazycat-notification/issues"
+  },
+  "homepage": "https://github.com/fghwett/dsh-lazycat-notification#readme",
   "keywords": [
     "deepseek-harness",
     "dsh",
@@ -31,7 +41,6 @@
     "notification",
     "cordis-plugin"
   ],
-  "license": "MIT",
   "peerDependencies": {
     "@deepseek-ai/cordis": "^4.0.1",
     "@deepseek-ai/schemastery": "^3.18.1"
