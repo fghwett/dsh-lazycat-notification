@@ -1,8 +1,18 @@
-# 添加到 ~/.dsh/profiles/web/cordis.patch.yml 的示例片段：
-# 注意：cordis.patch.yml 是 patch 层，新增插件必须用 insert。
+# 添加到 ~/.dsh/profiles/web/cordis.patch.yml 的配置片段：
+# 注意：cordis.patch.yml 是 patch 层，新增插件使用 insert。
+
+# 方式一：线上安装（通过 npm 或已安装在 node_modules 中）
 - insert:
     - id: lzc-notify
-      name: '/home/fghwett/work/projects/dsh-lazycat-notification/src/index.js'
+      name: 'dsh-lazycat-notification'
       config:
         statePath: ''          # 留空使用 $DSH_HOME/lzc-notify.json
-        settingsPage: true      # 在 /lzc-notify/settings 挂载网页管理界面
+        settingsPage: true     # 在 /lzc-notify/settings 挂载网页独立管理界面
+
+# 方式二：本地源码路径直接挂载（开发调试）
+# - insert:
+#     - id: lzc-notify
+#       name: '/path/to/dsh-lazycat-notification/src/index.js'
+#       config:
+#         statePath: ''
+#         settingsPage: true

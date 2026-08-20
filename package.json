@@ -1,7 +1,7 @@
 {
   "name": "dsh-lazycat-notification",
   "version": "0.1.0",
-  "description": "deepseek-harness plugin: send LazyCat/LightOS notifications when approval is requested, a turn completes, or a turn fails",
+  "description": "DeepSeek Harness plugin: send LazyCat/LightOS notifications when approval is requested, a turn completes, or a turn fails",
   "type": "module",
   "main": "src/index.js",
   "exports": {
@@ -22,6 +22,14 @@
     "bin",
     "README.md",
     "cordis.patch.snippet.yml"
+  ],
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "lazycat",
+    "lightos",
+    "notification",
+    "cordis-plugin"
   ],
   "license": "MIT",
   "peerDependencies": {
