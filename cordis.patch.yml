@@ -1,0 +1,7 @@
+# cordis.patch.yml for dsh-lazycat-notification bundle layer
+- insert:
+    - id: lazycat-notification
+      name: 'dsh-lazycat-notification'
+      config:
+        statePath: ''
+        settingsPage: true

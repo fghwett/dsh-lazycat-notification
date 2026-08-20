@@ -29,52 +29,60 @@
 
 ---
 
-## 📦 线上安装指南
+## 📦 安装与启用指南
 
-### 步骤 1：安装 npm 包
+### 方式一：使用 `dsh plugin` 一键安装（推荐）
 
-在 DeepSeek Harness 运行环境或 profiles 目录下安装本插件：
+本插件遵循 DeepSeek Harness Bundle 规范（内置 `cordis.patch.yml`），可以直接使用官方 `dsh plugin` 命令安装，**无需手动修改任何配置文件**：
 
+#### 1. 通过 GitHub 仓库直接安装：
 ```bash
-# 全局安装或在 DSH profile 依赖目录中安装
-npm install -g dsh-lazycat-notification
-
-# 或者在 ~/.dsh/profiles/web/ 目录下安装：
-cd ~/.dsh/profiles/web
-npm install dsh-lazycat-notification
+dsh plugin --profile web add git+https://github.com/fghwett/dsh-lazycat-notification.git
 ```
 
-> **从 GitHub 克隆源码安装/调试**（可选）：
-> ```bash
-> git clone https://github.com/fghwett/dsh-lazycat-notification.git
-> ```
-> 克隆后可以直接在 `cordis.patch.yml` 中使用源码绝对路径挂载，无需编译发布。
+#### 2. 或通过 npm 安装（发布后）：
+```bash
+dsh plugin --profile web add dsh-lazycat-notification
+```
+
+#### 3. 或通过本地源码目录一键链接调试：
+```bash
+# 在插件源码目录下执行：
+dsh plugin --profile web add .
+```
+
+> `dsh plugin` 会自动下载依赖并将本插件注册到 Web Profile 的 Bundle 列表中，自动挂载生效。
 
 ---
 
-### 步骤 2：在 DSH 配置中启用插件
+### 方式二：手动挂载（高级调试）
 
-编辑 DeepSeek Harness 的 Web profile 配置文件（通常位于 `~/.dsh/profiles/web/cordis.patch.yml`）：
+如果你希望在自定义的 Profile 或现有的 `cordis.patch.yml` 中手动引入：
 
+1. 克隆或下载本插件源码：
+```bash
+git clone https://github.com/fghwett/dsh-lazycat-notification.git
+```
+
+2. 在 `~/.dsh/profiles/web/cordis.patch.yml` 中添加挂载配置：
 ```yaml
 - insert:
-    - id: lzc-notify
-      name: 'dsh-lazycat-notification'
+    - id: lazycat-notification
+      name: '/path/to/dsh-lazycat-notification/src/index.js'
       config:
-        statePath: ''          # 状态持久化文件路径，留空默认使用 $DSH_HOME/lzc-notify.json
-        settingsPage: true     # 是否挂载独立的 /lzc-notify/settings 路由（默认 true）
+        statePath: ''          # 留空默认使用 $DSH_HOME/lzc-notify.json
+        settingsPage: true     # 是否挂载独立的 /lzc-notify/settings 路由
 ```
-
-> **如果使用本地源码挂载**：将 `name` 设置为插件入口的绝对路径，例如：  
-> `name: '/path/to/dsh-lazycat-notification/src/index.js'`
 
 ---
 
-### 步骤 3：重启 DeepSeek Harness
+### 启动并使用
 
+启动 DeepSeek Harness Web 界面：
 ```bash
 dsh web
 ```
+启动后，刷新浏览器页面即可在左下角 **系统设置 -> 懒猫通知** 中进行配置。
 
 启动后，刷新浏览器页面即可生效。
 

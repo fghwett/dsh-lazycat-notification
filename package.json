@@ -7,9 +7,13 @@
   "exports": {
     ".": "./src/index.js",
     "./client": "./src/client.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
     "./package.json": "./package.json"
   },
   "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
     "client": {
       "platform": "web",
       "inject": [
@@ -20,8 +24,9 @@
   "files": [
     "src",
     "bin",
+    "cordis.patch.yml",
     "README.md",
-    "cordis.patch.snippet.yml"
+    "LICENSE"
   ],
   "repository": {
     "type": "git",
