@@ -6,7 +6,7 @@
  * served with is the only credential: no token handling lives here.
  */
 
-import { listDevices } from './lzc.js'
+import { describeTransports, listDevices } from './lzc.js'
 import { resolveDeeplinkUrl, sendPush } from './notify.js'
 
 const PREFIX = '/lzc-notify/api'
@@ -47,6 +47,7 @@ async function collectState(store, settings, { includeDevices = true } = {}) {
     settings,
     history: store.history,
     devices,
+    transport: describeTransports(settings),
     ...(devicesError !== undefined ? { devicesError } : {}),
   }
 }

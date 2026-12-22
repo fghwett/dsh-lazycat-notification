@@ -22,10 +22,12 @@
   - 自定义网页链接：支持 `{sessionId}`、`{sessionTitle}` 占位符。
 - **目标设备**：可广播到所有在线设备，或只推送到勾选的设备。
 - **推送历史**：记录每条推送的时间、类型、标题/内容、目标与结果，支持重发与删除。
-- **多传输通道自适应**：
+- **多传输通道自适应**（设置页「传输通道」会实时显示每个通道可用性与原因）：
   1. **LightOS 技能中心 MCP**（默认优先）：通过 `/run/lightos-skill-hub/broker.sock` 访问 `lazycat-notify-skill`；
-  2. **Go Helper**（`bin/lzc-notify`，基于官方 `lzc-sdk`）；
-  3. **桌面通知回退**（`notify-send`）。
+  2. **Go Helper**（`bin/lzc-notify`，基于官方 `lzc-sdk`）：需要懒猫 UID 与 `/lzcapp/run/certs` 应用证书，即只能在懒猫应用容器内运行；
+  3. **桌面通知**（`notify-send`）：需在设置中显式选择，`auto` 不会静默改用桌面通知，避免「显示已发送、客户端却没收到」。
+
+  UID 可填在设置里，也可用环境变量 `LAZYCAT_UID` 提供；技能中心通道不需要 UID。
 - **原生集成**：设置页注册为 DSH 设置中的独立分区「懒猫通知」（中英双语，随系统语言切换），并提供导航图标。
 
 ---
@@ -120,6 +122,19 @@ npm run check
 # 重新编译 Go Helper（修改 go/ 后）
 npm run build:helper
 ```
+
+---
+
+## 排障：推送失败
+
+设置页「传输通道」卡片会列出当前生效的通道和每个通道不可用的原因，常见情况：
+
+| 现象 | 原因 | 处理 |
+| --- | --- | --- |
+| `未发现技能中心 socket（/run/lightos-skill-hub/broker.sock）` | DSH 所在的 shell 会话里该挂载已过期（`mountinfo` 里源路径以 `//deleted` 结尾），或技能中心未运行 | 重启 LightOS 的 Web Shell 会话 / 入口应用，让 socket 重新挂载；或用 `ls -l /run/lightos-skill-hub` 确认 |
+| `未配置懒猫 UID` | 设置里 UID 为空且没有 `LAZYCAT_UID` | 在设置页填写 UID，或给 DSH 进程加环境变量 |
+| `缺少 /lzcapp/run/certs 应用证书` | DSH 没有运行在懒猫应用容器内（例如开发机），Go helper 无法直连网关 | 改走技能中心 MCP；或在懒猫应用内运行 DSH |
+| `桌面通知` 也不可用 | 系统没有 `/usr/bin/notify-send` | 安装 libnotify，或忽略（客户端推送本就不依赖它） |
 
 ---
 

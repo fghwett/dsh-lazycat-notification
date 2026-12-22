@@ -1,10 +1,14 @@
 import { spawn } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { existsSync, statSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { McpNotifyClient, normalizeMcpDevices, normalizeMcpSendResult } from './mcp-notify.js'
 
 const SRC_DIR = dirname(fileURLToPath(import.meta.url))
+
+/** Certificate files the official lzc-sdk reads from the app container. */
+const CERT_DIR = '/lzcapp/run/certs'
+const CERT_FILES = Object.freeze(['box.crt', 'app.crt', 'app.key'])
 
 export function resolveHelperBin(settings) {
   if (settings.helperBin && existsSync(settings.helperBin)) return settings.helperBin
@@ -13,30 +17,121 @@ export function resolveHelperBin(settings) {
   return undefined
 }
 
+/** The UID the helper should use: the stored setting first, then `LAZYCAT_UID`. */
+export function resolveUid(settings) {
+  const stored = typeof settings?.uid === 'string' ? settings.uid.trim() : ''
+  if (stored !== '') return { value: stored, source: 'settings' }
+  const env = String(process.env.LAZYCAT_UID ?? '').trim()
+  if (env !== '') return { value: env, source: 'env' }
+  return { value: '', source: 'none' }
+}
+
+/** Whether an existing path is a Unix socket the MCP client can dial. */
+export function isUnixSocket(path) {
+  if (typeof path !== 'string' || path === '') return false
+  try {
+    return statSync(path).isSocket()
+  } catch {
+    return false
+  }
+}
+
+/** Which lzc-sdk certificate files are present in the app container. */
+export function certStatus() {
+  const files = CERT_FILES.map(name => ({ name, path: join(CERT_DIR, name), present: existsSync(join(CERT_DIR, name)) }))
+  return { dir: CERT_DIR, files, complete: files.every(file => file.present) }
+}
+
+/** The desktop fallback command the current settings would use. */
+export function resolveFallbackCommand(settings) {
+  const candidates = Array.isArray(settings?.command) && settings.command.length > 0
+    ? settings.command
+    : ['/lzcinit/notify-send', '/usr/sbin/notify-send', '/usr/bin/notify-send']
+  return candidates.find(candidate => existsSync(candidate))
+}
+
 /**
- * Resolve the active notification transport.
- * - 'mcp'       LightOS skill-hub MCP provider (existing lazycat-notify-skill)
- * - 'go-helper' lzc-sdk Go helper (lzcapp backend with /lzcapp/run/certs)
- * - 'fallback'  desktop notify-send only
+ * Describe every transport before choosing one, so the Settings page and the
+ * error messages can say exactly what is missing instead of surfacing a raw
+ * helper exit code.
+ * @param settings - plugin settings.
+ * @returns resolved transport, requested transport, and per-channel facts.
  */
-export function resolveTransport(settings) {
-  const requested = settings.transport ?? 'auto'
-  const mcpAvailable = !!(settings.mcpUrl && existsSync(settings.mcpBrokerSocket))
-  const goHelperAvailable = resolveHelperBin(settings) !== undefined
+export function describeTransports(settings) {
+  const requested = settings?.transport ?? 'auto'
+  const socketPath = settings?.mcpBrokerSocket ?? ''
+  const mcpUrl = settings?.mcpUrl ?? ''
+  const uid = resolveUid(settings)
+  const helperBin = resolveHelperBin(settings)
+  const certs = certStatus()
+  const fallbackCommand = resolveFallbackCommand(settings)
 
-  if (requested === 'mcp' && mcpAvailable) return 'mcp'
-  if (requested === 'go-helper' && goHelperAvailable) return 'go-helper'
-  if (requested === 'fallback') return 'fallback'
-
-  if (requested === 'auto') {
-    if (mcpAvailable) return 'mcp'
-    if (goHelperAvailable) return 'go-helper'
+  const mcp = {
+    available: mcpUrl !== '' && isUnixSocket(socketPath),
+    url: mcpUrl,
+    socketPath,
+    socketPresent: isUnixSocket(socketPath),
+    reason: mcpUrl === ''
+      ? '未配置 MCP URL'
+      : isUnixSocket(socketPath)
+        ? undefined
+        : `未发现技能中心 socket（${socketPath || '未配置'}）`,
   }
 
-  // Requested transport unavailable; choose anything still usable.
-  if (mcpAvailable) return 'mcp'
-  if (goHelperAvailable) return 'go-helper'
-  return 'fallback'
+  const helperMissing = []
+  if (helperBin === undefined) helperMissing.push('未找到 lzc-notify 可执行文件')
+  if (uid.value === '') helperMissing.push('未配置懒猫 UID（设置页填写，或设置环境变量 LAZYCAT_UID）')
+  if (!certs.complete) helperMissing.push(`缺少 LightOS 应用证书（${CERT_DIR}），Go helper 只能在懒猫应用容器内运行`)
+
+  const goHelper = {
+    available: helperMissing.length === 0,
+    bin: helperBin,
+    uid: uid.value,
+    uidSource: uid.source,
+    certs,
+    reason: helperMissing.length === 0 ? undefined : helperMissing.join('；'),
+  }
+
+  const fallback = {
+    available: fallbackCommand !== undefined,
+    command: fallbackCommand,
+    reason: fallbackCommand === undefined ? '未找到 notify-send' : undefined,
+  }
+
+  const channels = { mcp, 'go-helper': goHelper, fallback }
+  let resolved = 'unavailable'
+  // 'auto' means "the LazyCat channels in order"; a desktop notification is
+  // never substituted silently, because it would report success while no
+  // client received anything. Choose 'fallback' explicitly for that.
+  const preferred = requested === 'auto' ? ['mcp', 'go-helper'] : [requested]
+  for (const name of preferred) {
+    if (channels[name]?.available) { resolved = name; break }
+  }
+
+  return {
+    requested,
+    resolved,
+    uidSource: uid.source,
+    mcp,
+    goHelper,
+    fallback,
+    /** Reasons why the requested channel is not usable. */
+    problems: resolved === 'unavailable'
+      ? [mcp.reason, goHelper.reason, fallback.reason].filter(Boolean)
+      : [],
+  }
+}
+
+/** Resolve the active notification transport: mcp | go-helper | fallback | unavailable. */
+export function resolveTransport(settings) {
+  return describeTransports(settings).resolved
+}
+
+/** One actionable sentence for an unusable transport. */
+export function transportProblem(settings) {
+  const described = describeTransports(settings)
+  if (described.resolved !== 'unavailable') return undefined
+  return `没有可用的懒猫通知通道：${described.problems.join('；')}`
 }
 
 function mcpClient(settings) {
@@ -134,11 +229,14 @@ export async function listDevices(settings, timeoutMs) {
   }
   if (transport === 'go-helper') {
     const helperBin = resolveHelperBin(settings)
-    if (!helperBin) return { ok: false, error: 'lzc-notify helper binary not found' }
-    const result = await runCommand([helperBin, 'list-devices', ...(settings.uid ? ['--uid', settings.uid] : [])], timeoutMs)
+    if (!helperBin) return { ok: false, error: describeTransports(settings).goHelper.reason }
+    const uid = resolveUid(settings).value
+    const result = await runCommand([helperBin, 'list-devices', ...(uid ? ['--uid', uid] : [])], timeoutMs)
     if (!result.ok && result.error) return result
     return { ok: true, devices: Array.isArray(result.devices) ? result.devices : [] }
   }
+  const problem = transportProblem(settings)
+  if (problem !== undefined) return { ok: false, error: problem }
   return { ok: false, error: 'no notification transport available' }
 }
 
@@ -150,10 +248,11 @@ export async function sendLzcNotification(settings, { title, body, deeplinkUrl =
   }
   if (transport === 'go-helper') {
     const helperBin = resolveHelperBin(settings)
-    if (!helperBin) return { ok: false, error: 'lzc-notify helper binary not found' }
+    if (!helperBin) return { ok: false, error: describeTransports(settings).goHelper.reason }
+    const uid = resolveUid(settings).value
 
     const args = [helperBin, 'send', '--title', title, '--body', body]
-    if (settings.uid) args.push('--uid', settings.uid)
+    if (uid) args.push('--uid', uid)
     if (deeplinkUrl) args.push('--deeplink-url', deeplinkUrl)
 
     if (targets && Array.isArray(targets) && targets.length > 0) {
@@ -168,6 +267,8 @@ export async function sendLzcNotification(settings, { title, body, deeplinkUrl =
 
     return runCommand(args, settings.timeoutMs)
   }
+  const problem = transportProblem(settings)
+  if (problem !== undefined) return { ok: false, error: problem }
   return { ok: false, error: 'no notification transport available' }
 }
 
@@ -214,10 +315,7 @@ function runRawCommand(command, timeoutMs) {
 
 /** Fallback desktop/lzcinit notify-send. */
 export async function sendFallbackNotification(settings, { title, body }) {
-  const candidates = settings.command && settings.command.length > 0
-    ? settings.command
-    : ['/lzcinit/notify-send', '/usr/sbin/notify-send', '/usr/bin/notify-send']
-  const executable = candidates.find(candidate => existsSync(candidate))
+  const executable = resolveFallbackCommand(settings)
   if (!executable) return { ok: false, error: 'no fallback notification command available' }
 
   const result = await runRawCommand([executable, title, body], settings.timeoutMs)

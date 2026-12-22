@@ -89,6 +89,22 @@ window.__ModuleLoader__.load({
       statusFailed: '失败',
       statusUnsupported: '不支持',
       working: '处理中…',
+      transport: '传输通道',
+      transportResolved: '当前生效',
+      transportUnavailable: '不可用',
+      transportMcp: 'MCP 技能中心',
+      transportHelper: 'Go helper',
+      transportFallback: '桌面通知',
+      transportOk: '可用',
+      transportNo: '不可用',
+      transportUidFromSettings: 'UID 来自设置',
+      transportUidFromEnv: 'UID 来自环境变量 LAZYCAT_UID',
+      transportUidMissing: '未配置 UID',
+      transportSocketMissing: '技能中心 socket 不存在',
+      transportCertsMissing: '缺少 /lzcapp/run/certs 应用证书',
+      transportMode: '通道选择',
+      transportAuto: '自动（MCP → Go helper）',
+      transportSavedHint: '修改后点“保存设置”生效',
     }
 
     const en = {
@@ -159,6 +175,22 @@ window.__ModuleLoader__.load({
       statusFailed: 'failed',
       statusUnsupported: 'unsupported',
       working: 'Working…',
+      transport: 'Transport',
+      transportResolved: 'Active',
+      transportUnavailable: 'Unavailable',
+      transportMcp: 'MCP skill hub',
+      transportHelper: 'Go helper',
+      transportFallback: 'Desktop notification',
+      transportOk: 'Ready',
+      transportNo: 'Unavailable',
+      transportUidFromSettings: 'UID from settings',
+      transportUidFromEnv: 'UID from LAZYCAT_UID',
+      transportUidMissing: 'No UID configured',
+      transportSocketMissing: 'Skill-hub socket missing',
+      transportCertsMissing: 'Missing /lzcapp/run/certs app certificates',
+      transportMode: 'Channel',
+      transportAuto: 'Automatic (MCP → Go helper)',
+      transportSavedHint: 'Saved with “Save settings”',
     }
 
     const DICTIONARIES = { zh: zh, en: en }
@@ -484,6 +516,18 @@ window.__ModuleLoader__.load({
       const mode = targets.mode === 'specific' ? 'specific' : 'all-online'
       const deeplinkType = deeplink.type === 'url' ? 'url' : 'app'
       const enabled = settings.enabled === true
+      const transport = state.transport
+      const transportName = transport === undefined
+        ? t('transportUnavailable')
+        : (transport.resolved === 'mcp' ? t('transportMcp')
+          : transport.resolved === 'go-helper' ? t('transportHelper')
+            : transport.resolved === 'fallback' ? t('transportFallback')
+              : t('transportUnavailable'))
+      const uidSourceText = transport === undefined
+        ? ''
+        : transport.uidSource === 'env' ? t('transportUidFromEnv')
+          : transport.uidSource === 'settings' ? t('transportUidFromSettings')
+            : t('transportUidMissing')
 
       let preview = ''
       if (deeplinkType === 'app' && String(deeplink.appId === undefined ? '' : deeplink.appId).trim() !== '') {
@@ -538,7 +582,7 @@ window.__ModuleLoader__.load({
 
       const paramsCard = Card(t('params'), null,
         h('div', { style: S.grid },
-          Field(t('uid'), t('uidHint'), h('input', {
+          Field(t('uid'), t('uidHint') + (uidSourceText === '' ? '' : ' · ' + uidSourceText), h('input', {
             type: 'text', style: S.input, value: settings.uid === undefined ? '' : settings.uid,
             placeholder: 'LAZYCAT_UID',
             onChange: function (event) {
@@ -559,7 +603,54 @@ window.__ModuleLoader__.load({
               const value = event.target.value
               patchDraft(function (previous) { return { ...previous, timeoutMs: value } })
             },
-          }))))
+        }))))
+
+      const transportRow = function (label, info) {
+        const available = info !== undefined && info.available === true
+        const detail = info === undefined
+          ? ''
+          : (info.reason !== undefined ? info.reason
+            : info.available === true
+              ? (info.socketPath !== undefined ? info.socketPath
+                : info.command !== undefined ? info.command
+                  : info.bin !== undefined ? info.bin
+                    : '')
+              : '')
+        return h('div', { key: label, style: S.row },
+          h('span', { style: { minWidth: 120, fontSize: 12 } }, label),
+          h('span', { style: { ...S.badge, ...(available ? S.badgeOn : S.badgeOff) } },
+            available ? t('transportOk') : t('transportNo')),
+          h('span', { style: S.hint }, detail))
+      }
+
+      const transportProblems = transport === undefined ? [] : (transport.problems || [])
+      const transportCard = Card(t('transport'),
+        h('span', { style: { ...S.badge, ...(transport !== undefined && transport.resolved !== 'unavailable' ? S.badgeOn : S.badgeOff) } },
+          t('transportResolved') + '：' + transportName),
+        [
+          h('label', { style: S.row },
+            h('span', { style: S.label }, t('transportMode')),
+            h('select', {
+              style: S.input,
+              value: settings.transport === undefined ? 'auto' : settings.transport,
+              onChange: function (event) {
+                const value = event.target.value
+                patchDraft(function (previous) { return { ...previous, transport: value } })
+              },
+            },
+            h('option', { value: 'auto' }, t('transportAuto')),
+            h('option', { value: 'mcp' }, t('transportMcp')),
+            h('option', { value: 'go-helper' }, t('transportHelper')),
+            h('option', { value: 'fallback' }, t('transportFallback'))),
+            h('span', { style: S.hint }, t('transportSavedHint'))),
+          h('div', { style: S.devices },
+            transportRow(t('transportMcp'), transport === undefined ? undefined : transport.mcp),
+            transportRow(t('transportHelper'), transport === undefined ? undefined : transport.goHelper),
+            transportRow(t('transportFallback'), transport === undefined ? undefined : transport.fallback)),
+          transportProblems.length === 0
+            ? null
+            : h('div', { style: S.error }, transportProblems.join('；')),
+        ])
 
       const deeplinkCard = Card(t('deeplink'), null, [
         h('div', { style: S.row },
@@ -712,6 +803,7 @@ window.__ModuleLoader__.load({
         errorBanner,
         eventsCard,
         paramsCard,
+        transportCard,
         deeplinkCard,
         targetsCard,
         historyCard)

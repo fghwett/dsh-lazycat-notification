@@ -1,4 +1,4 @@
-import { listDevices, resolveTransport, sendFallbackNotification, sendLzcNotification } from './lzc.js'
+import { listDevices, resolveTransport, sendFallbackNotification, sendLzcNotification, transportProblem } from './lzc.js'
 
 /** Expand `{name}` placeholders in a template string. */
 export function renderTemplate(template, fields) {
@@ -49,6 +49,21 @@ export function resolveDeeplinkUrl(settings, fields = {}) {
 export async function sendPush(store, settings, { kind, title, body, deeplinkUrl = '' }, options = {}) {
   const targetOverride = options.targetsOverride
   const transport = resolveTransport(settings)
+
+  if (transport === 'unavailable') {
+    const problem = transportProblem(settings) ?? 'no notification transport available'
+    const history = store.addHistory({
+      kind,
+      title,
+      body,
+      deeplinkUrl: deeplinkUrl || undefined,
+      targets: [],
+      status: 'failed',
+      error: problem,
+    })
+    return { ok: false, history, error: problem, results: [] }
+  }
+
   let deviceInfos = []
   let devicesResult = null
 

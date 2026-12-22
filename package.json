@@ -1,6 +1,6 @@
 {
   "name": "dsh-lazycat-notification",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "DeepSeek Harness 插件：需要审批、一轮完成、失败或中止时向懒猫微服 / LightOS 客户端推送系统通知",
   "type": "module",
   "main": "index.js",
