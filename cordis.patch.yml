@@ -1,7 +1,10 @@
-# cordis.patch.yml for dsh-lazycat-notification bundle layer
+# dsh-lazycat-notification bundle patch.
+# Installed with `dsh plugin --profile web add <dir|spec>` or
+# `plugin_manager install_bundle`; the row names this package, and the
+# package's dsh.client entry adds the Settings page in the Web client.
 - insert:
     - id: lazycat-notification
-      name: 'dsh-lazycat-notification'
+      name: dsh-lazycat-notification
       config:
         statePath: ''
         settingsPage: true

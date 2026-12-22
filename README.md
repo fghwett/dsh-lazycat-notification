@@ -1,148 +1,162 @@
 # dsh-lazycat-notification
 
-**DeepSeek Harness (DSH)** 懒猫微服与 LightOS 客户端通知推送插件。
+**DeepSeek Harness (DSH)** 懒猫微服 / LightOS 客户端通知插件。
 
-在 AI 会话执行过程中，当发生需要授权、任务完成、遇到异常或中止等关键事件时，实时向用户的懒猫客户端（iOS、Android、macOS、Windows、Linux）发送系统级推送通知。
+当一轮 AI 会话需要审批、正常完成、失败或被中止时，向用户的懒猫客户端（iOS、Android、macOS、Windows、Linux）推送系统级通知；点击通知可以直接唤起懒猫轻应用或指定网页。
 
----
-
-## 🌟 核心特性
-
-- **多事件精准触发**：
-  - **需要授权**（`approval/request`）：工具执行（如 Bash、文件读写等）触发沙箱授权请求时即刻推送，支持一键知悉；
-  - **工作完成**（`completed`）：AI 会话一轮任务顺利执行完毕时推送；
-  - **遇到问题**（`error`）：执行过程中发生错误或模型异常时推送；
-  - **工作中止**（`aborted`）：会话主动或被动中止时推送。
-- **无感与非阻塞**：
-  - 通知调度完全在微任务（`queueMicrotask`）中异步分发，零延迟、零卡顿，不阻塞 DSH 核心执行流水线；
-  - `approval/request` 仅作为旁路事件监听，绝不阻断或篡改 DSH 内部原生审批流。
-- **点击通知直达（Deeplink URL）**：
-  - 支持配置 **懒猫轻应用 (App ID)**：自动生成 `lzc://client/app/open?appId=${appId}&path=/` 协议，点击通知唤起对应微服应用；
-  - 支持配置 **自定义网页链接 (Web URL)**：点击通知后调用浏览器打开指定链接（支持 `{sessionId}` 等占位符）。
-- **全平台多通道自适应**：
-  1. **LightOS MCP 技能中心**（默认推荐）：通过 Unix Socket 访问 `lazycat-notify-skill`，纯 Node.js 实现，开箱即用；
-  2. **Go Helper (lzc-sdk)**：预编译二进制，基于官方 `lzc-sdk` gRPC 协议直连本地微服网关；
-  3. **系统桌面通知**：无懒猫环境时自动回退为 `notify-send` 桌面通知。
-- **深度融入系统设置**：
-  - 完美集成进 DSH 系统的 **设置（Settings）** 导航面板，原生效能、无任何全局悬浮按钮遮挡；
-  - 亦提供独立的 Web 管理后台（`/lzc-notify/settings`）。
+> 适用于 **DeepSeek Harness 0.3.0（rc.3 及以上）**。插件按 0.3 的 Bundle 规范发布：包根导出 Host 插件、`./client` 导出浏览器半侧，通过 `settings.section` 注册设置页。旧版 0.1.x 的 DOM 注入方案（`dsh-client-ui-settings-plugins` + `tapIndex` 注入脚本）在新版本已移除，详见文末「从 0.1 升级」。
 
 ---
 
-## 📦 安装与启用指南
+## 功能
 
-### 方式一：使用 `dsh plugin` 一键安装（推荐）
+- **四类事件推送**
+  - **需要审批**（`approval/request`）：工具等待授权时立即推送。监听器只旁路观察并同步调用 `next()`，通知在微任务中异步发送，不会延迟或改变审批结果。
+  - **一轮完成**（`turn/end` → `completed`）
+  - **遇到问题**（`turn/end` → `error`，含错误信息）
+  - **工作中止**（`turn/end` → `aborted`）
+  - 此外 `blocked`（本轮被策略阻止）按“遇到问题”推送；`max-tokens`、`interrupted`、`forked` 属于步骤级或修复型收尾，不推送。
+- **防刷屏**：同类事件按「最小发送间隔」节流。
+- **点击通知跳转（Deeplink）**：
+  - 懒猫轻应用：`lzc://client/app/open?appId=...&path=/`；
+  - 自定义网页链接：支持 `{sessionId}`、`{sessionTitle}` 占位符。
+- **目标设备**：可广播到所有在线设备，或只推送到勾选的设备。
+- **推送历史**：记录每条推送的时间、类型、标题/内容、目标与结果，支持重发与删除。
+- **多传输通道自适应**：
+  1. **LightOS 技能中心 MCP**（默认优先）：通过 `/run/lightos-skill-hub/broker.sock` 访问 `lazycat-notify-skill`；
+  2. **Go Helper**（`bin/lzc-notify`，基于官方 `lzc-sdk`）；
+  3. **桌面通知回退**（`notify-send`）。
+- **原生集成**：设置页注册为 DSH 设置中的独立分区「懒猫通知」（中英双语，随系统语言切换），并提供导航图标。
 
-本插件遵循 DeepSeek Harness Bundle 规范（内置 `cordis.patch.yml`），可以直接使用官方 `dsh plugin` 命令安装，**无需手动修改任何配置文件**：
+---
 
-#### 1. 通过 GitHub 仓库直接安装：
+## 安装
+
+### 方式一：仓库直装（推荐）
+
 ```bash
+# 从 GitHub 安装
 dsh plugin --profile web add git+https://github.com/fghwett/dsh-lazycat-notification.git
+
+# 或本地源码目录（开发调试）
+dsh plugin --profile web add /path/to/dsh-lazycat-notification
 ```
 
-#### 2. 或通过 npm 安装（发布后）：
-```bash
-dsh plugin --profile web add dsh-lazycat-notification
-```
+也可以在 Web 界面的 **插件** 页通过「添加插件」安装本地目录，或让 Agent 调用 `plugin_manager` 的 `install_bundle`。
 
-#### 3. 或通过本地源码目录一键链接调试：
-```bash
-# 在插件源码目录下执行：
-dsh plugin --profile web add .
-```
+> **若本机 pnpm 为 12.x**：该版本不再接受 `pnpm add <本地目录>`（报 `Package name ... is invalid, it should have a @scope`）。此时请改用 Git 直装（上面的第一种），或在 profile 的 `package.json` 中写 `"dsh-lazycat-notification": "link:/绝对路径"` 后 `pnpm install`（同时把包名加入 `dsh.profile.bundles`）。
 
-> `dsh plugin` 会自动下载依赖并将本插件注册到 Web Profile 的 Bundle 列表中，自动挂载生效。
+安装后刷新页面，打开 **设置 → 懒猫通知** 即可配置（插件页里边栏的同一个页面也会出现在该 Bundle 行上）。
 
----
+> 以绝对路径 patch 行（`name: /path/to/src/index.js`）挂载的旧方式在 0.3.0 下依然可用：loader 会按最近的 `package.json` 解析出 `./client`，设置页照常出现；只是 Plugins 页不会有该 Bundle 的标题/图标/详情元数据。
 
-### 方式二：手动挂载（高级调试）
+### 方式二：手动挂载 patch（不推荐）
 
-如果你希望在自定义的 Profile 或现有的 `cordis.patch.yml` 中手动引入：
+在 `~/.dsh/profiles/web/cordis.patch.yml` 追加：
 
-1. 克隆或下载本插件源码：
-```bash
-git clone https://github.com/fghwett/dsh-lazycat-notification.git
-```
-
-2. 在 `~/.dsh/profiles/web/cordis.patch.yml` 中添加挂载配置：
 ```yaml
 - insert:
     - id: lazycat-notification
-      name: '/path/to/dsh-lazycat-notification/src/index.js'
+      name: /path/to/dsh-lazycat-notification
       config:
-        statePath: ''          # 留空默认使用 $DSH_HOME/lzc-notify.json
-        settingsPage: true     # 是否挂载独立的 /lzc-notify/settings 路由
+        statePath: ''
+        settingsPage: true
 ```
+
+`name` 指向包目录即可（loader 会读取包根 `package.json` 的 `dsh.bundle` / `dsh.client`）。
 
 ---
 
-### 启动并使用
+## 配置
 
-启动 DeepSeek Harness Web 界面：
-```bash
-dsh web
-```
-启动后，刷新浏览器页面即可在左下角 **系统设置 -> 懒猫通知** 中进行配置。
+设置页字段会写入 `$DSH_HOME/lzc-notify.json`（`settings` 与 `history` 两个部分）。Host 插件行支持：
 
-启动后，刷新浏览器页面即可生效。
+| 配置项 | 默认 | 说明 |
+| --- | --- | --- |
+| `statePath` | `''` | 状态文件路径；留空使用 `$DSH_HOME/lzc-notify.json` |
+| `settingsPage` | `true` | 是否挂载设置页使用的 `/lzc-notify/api` 路由 |
 
----
+设置页（DSH 设置 → 懒猫通知）中可配置：
 
-## ⚙️ 配置与管理
-
-### 1. DSH 系统设置面板（推荐）
-点击 Web 界面左下角的 **设置（齿轮图标）**，在左侧导航栏中点击 **“懒猫通知”**：
-- **推送事件开关**：自由勾选需要接收通知的事件类型；
-- **基础参数**：配置最小发送间隔（防刷屏防抖）与超时时间；
-- **点击通知动作 (Deeplink)**：
-  - 🔘 **懒猫轻应用 (App ID)**：填入 App ID（如 `cloud.lazycat.app.deepseek-harness`）；
-  - 🔘 **自定义网页链接 (Web URL)**：填入外部访问地址（如 `http://192.168.1.100:3080` 或私网域名）；
-- **推送目标选择**：可广播至所有在线设备，或精确勾选指定的手机/电脑设备定向推送；
-- **一键测试与日志**：支持发送测试通知，并可展开查看每条推送的历史状态、重试与删除。
-
-### 2. 独立管理页面
-也可以直接在浏览器中打开独立管理页进行查看和配置：
-```
-http://<your-dsh-ip-or-domain>:3080/lzc-notify/settings
-```
+- **推送事件**：启用总开关与四类事件勾选；
+- **基础参数**：懒猫用户 UID（留空自动读取）、最小发送间隔、请求超时；
+- **点击跳转**：轻应用 App ID 或自定义 Web URL，并显示当前生效的 Deeplink；
+- **推送目标**：广播所有在线设备 / 仅选定设备（可刷新设备列表）；
+- **推送历史**：展开查看、重发、删除、清除失败记录；
+- **发送测试通知**：保存当前修改后立即发送一条。
 
 ---
 
-## 🏗️ 架构与目录结构
+## 架构
 
 ```
+├── index.js              # 包根 Host 入口（转出 src/index.js）
+├── client.js             # 浏览器半侧：注册“懒猫通知”设置分区 + 图标
 ├── src/
-│   ├── index.js          # DSH 插件入口（生命周期管理、事件监听与异步分发）
-│   ├── store.js          # 配置持久化与推送历史存储（$DSH_HOME/lzc-notify.json）
-│   ├── notify.js         # 消息模板渲染、Deeplink 解析与推送聚合
-│   ├── lzc.js            # 通道自适应调度（MCP / Go Helper / Desktop）
-│   ├── mcp-notify.js     # LightOS MCP Unix Socket 客户端实现
-│   ├── server.js         # 独立 Web 管理后台服务与 JSON API
-│   ├── client.js         # 注入 DSH 系统设置界面的前端交互脚本
-│   └── settings.html     # 独立管理页面模板
-├── bin/
-│   └── lzc-notify        # 预构建的 Go Helper 二进制（Linux amd64）
-├── go/
-│   └── lzc-notify/       # 基于 lzc-sdk Go SDK 的底层推送工具源码
-├── cordis.patch.snippet.yml  # DSH cordis.patch.yml 配置示例片段
-├── package.json
-└── README.md
+│   ├── index.js          # Host 插件：approval/request 与 session/event 监听、节流、分发
+│   ├── server.js         # /lzc-notify/api：state / settings / devices / test / history
+│   ├── store.js          # $DSH_HOME/lzc-notify.json 持久化与历史记录
+│   ├── notify.js         # 模板渲染、Deeplink 解析、聚合发送结果
+│   ├── lzc.js            # 通道选择：MCP / Go helper / 桌面回退
+│   └── mcp-notify.js     # LightOS 技能中心 MCP（Unix Socket）客户端
+├── locale/{zh,en}.json   # 插件标题、描述与详情页声明
+├── docs/                 # 插件详情页（DETAIL*.md + preview.svg）
+├── icon.svg              # 插件/设置导航图标
+├── cordis.patch.yml      # Bundle patch：插入 lazycat-notification 行
+├── bin/lzc-notify        # 预构建 Go Helper（Linux amd64）
+└── go/lzc-notify/        # Go Helper 源码（lzc-sdk）
 ```
+
+浏览器设置页与 Host 之间只使用同源 HTTP：`webServer.register` 注册的路由默认 `auth: 'required'`，由页面已有的签名会话 Cookie 鉴权，插件不接触任何令牌。
 
 ---
 
-## 🛠️ 本地编译与检查
+## 本地检查与构建
 
 ```bash
-# 语法与规范检查
+# 语法检查（Host + Client 全部文件）
 npm run check
 
-# 重新编译 Go Helper（如修改了 Go 源码）
+# 重新编译 Go Helper（修改 go/ 后）
 npm run build:helper
 ```
 
 ---
 
-## 📄 开源许可证
+## 从 0.1.x 升级
 
-本项目基于 [MIT License](LICENSE) 开源。
+0.1.x 依赖的机制在 DSH 0.3 已不存在，0.2.0 做了如下迁移：
+
+| 0.1.x | 0.2.0 |
+| --- | --- |
+| `dsh.client.inject` 指向已删除的 `@deepseek-ai/dsh-client-ui-settings-plugins` | 移除该字段，改用 `settings.section` 注册设置页 |
+| 以绝对路径挂载 `src/index.js`，客户端从未真正加载 | 作为 Bundle 安装，包根 `index.js` + `./client` |
+| `server.js` 中 `tapIndex` 注入 `/lzc-notify/client.js`，并用 MutationObserver 改写设置弹窗 DOM | 删除；设置页由 Slot 渲染，不再触碰宿主 DOM |
+| 独立管理页 `/lzc-notify/settings`（`src/settings.html`） | 删除；仅保留 `/lzc-notify/api` 供设置页使用 |
+| API 路径 `/lzc-notify/api/...` | 不变 |
+| 状态文件 `$DSH_HOME/lzc-notify.json` | 不变（含旧历史迁移逻辑） |
+| `peerDependencies` 声明 cordis/schemastery | 改为 `engines.dsh: ^0.3.0-rc.3`，依赖由 DSH 安装提供 |
+| 无插件元数据 | 增加 `locale/{zh,en}.json`、`icon.svg`、`docs/DETAIL*.md` |
+
+升级步骤：
+
+1. 若旧版是手动写进 `~/.dsh/profiles/web/cordis.patch.yml` 的 `lzc-notify` 行，先删除该行；
+2. 用上面的安装命令安装新版本；
+3. 打开 **设置 → 懒猫通知**，确认配置仍在（同一个 `lzc-notify.json`）；
+4. 发一条测试通知验证通道可用。
+
+同时修复：0.1.x 设置页只写 `targets.deviceIds` 却从不切换 `targets.mode`，导致“定向推送”实际仍为广播；0.2.0 设置页显式提供「广播 / 仅选定设备」模式。
+
+---
+
+## 已知限制
+
+- 通知到达依赖客户端已注册 `NotificationService`；不支持的客户端会在历史中标记“不支持”。
+- Go Helper 目前只提交了 Linux amd64 预编译二进制，其他平台请自行 `npm run build:helper`。
+- 设置页 UI 未经真实浏览器交互验证时，不应视为已经通过视觉验收。
+
+---
+
+## License
+
+[MIT](LICENSE)

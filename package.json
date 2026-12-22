@@ -1,33 +1,39 @@
 {
   "name": "dsh-lazycat-notification",
-  "version": "0.1.0",
-  "description": "DeepSeek Harness plugin: send LazyCat/LightOS notifications when approval is requested, a turn completes, or a turn fails",
+  "version": "0.2.0",
+  "description": "DeepSeek Harness 插件：需要审批、一轮完成、失败或中止时向懒猫微服 / LightOS 客户端推送系统通知",
   "type": "module",
-  "main": "src/index.js",
+  "main": "index.js",
   "exports": {
-    ".": "./src/index.js",
-    "./client": "./src/client.js",
-    "./cordis.patch.yml": "./cordis.patch.yml",
-    "./package.json": "./package.json"
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
   },
+  "files": [
+    "index.js",
+    "client.js",
+    "src",
+    "bin",
+    "go",
+    "locale",
+    "docs",
+    "icon.svg",
+    "cordis.patch.yml",
+    "README.md",
+    "LICENSE"
+  ],
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
     },
     "client": {
-      "platform": "web",
-      "inject": [
-        "@deepseek-ai/dsh-client-ui-settings-plugins"
-      ]
+      "platform": "web"
     }
   },
-  "files": [
-    "src",
-    "bin",
-    "cordis.patch.yml",
-    "README.md",
-    "LICENSE"
-  ],
+  "engines": {
+    "dsh": "^0.3.0-rc.3"
+  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/fghwett/dsh-lazycat-notification.git"
@@ -41,17 +47,14 @@
   "keywords": [
     "deepseek-harness",
     "dsh",
+    "dsh-plugin",
     "lazycat",
     "lightos",
     "notification",
     "cordis-plugin"
   ],
-  "peerDependencies": {
-    "@deepseek-ai/cordis": "^4.0.1",
-    "@deepseek-ai/schemastery": "^3.18.1"
-  },
   "scripts": {
     "build:helper": "cd go/lzc-notify && go build -o ../../bin/lzc-notify .",
-    "check": "node --check src/index.js && node --check src/store.js && node --check src/lzc.js && node --check src/notify.js && node --check src/server.js && node --check src/client.js"
+    "check": "node --check index.js && node --check client.js && node --check src/index.js && node --check src/store.js && node --check src/lzc.js && node --check src/notify.js && node --check src/server.js && node --check src/mcp-notify.js"
   }
 }

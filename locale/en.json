@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "LazyCat notifications",
+    "description": "Push a system notification to LazyCat / LightOS clients (iOS, Android, macOS, Windows, Linux) when a turn needs approval, completes, fails, or is aborted. Settings → LazyCat notifications manages the events, the notification click target, and the target devices; the test button sends one immediately.",
+    "detail": "docs/DETAIL.md"
+  }
+}

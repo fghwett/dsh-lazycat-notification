@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "懒猫通知",
+    "description": "在一轮对话需要审批、完成、失败或中止时，向懒猫微服 / LightOS 客户端（iOS、Android、macOS、Windows、Linux）推送系统通知。设置 → 懒猫通知可管理推送事件、点击跳转地址与目标设备，并可立即发送一条测试通知。",
+    "detail": "docs/DETAIL.zh.md"
+  }
+}
